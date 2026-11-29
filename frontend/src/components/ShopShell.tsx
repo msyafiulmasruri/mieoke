@@ -1,5 +1,6 @@
 "use client";
 
+import AssistantText from "@/components/AssistantText";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -22,10 +23,12 @@ export default function ShopShell({
   children,
   hideFloatingChat = false,
   hideStickyCart = false,
+  hideFooter = false,
 }: {
   children: React.ReactNode;
   hideFloatingChat?: boolean;
   hideStickyCart?: boolean;
+  hideFooter?: boolean;
 }) {
   const pathname = usePathname();
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -81,12 +84,12 @@ export default function ShopShell({
         body: JSON.stringify({ message: text, history: prev }),
       });
       setHistory([...next, { role: "assistant", content: res.reply }]);
-    } catch {
+    } catch (e) {
       setHistory([
         ...next,
         {
           role: "assistant",
-          content: "Maaf, asisten sedang sibuk. Silakan coba lagi atau hubungi admin Mie Oke lewat WhatsApp.",
+          content: e instanceof Error && e.message.startsWith("Asisten sedang sibuk") ? e.message : "Maaf, asisten sedang sibuk. Silakan coba lagi.",
         },
       ]);
     } finally {
@@ -132,7 +135,7 @@ export default function ShopShell({
 
       {children}
 
-      <footer className="shop-footer">
+      {!hideFooter && <footer className="shop-footer">
         <div className="container row between wrap gap-12">
           <div>
             <strong style={{ color: "var(--ink)" }}>Mie Oke</strong> · Mie hangat, pesan lebih mudah.
@@ -144,7 +147,7 @@ export default function ShopShell({
             <Link href="/admin/login">Portal Admin</Link>
           </div>
         </div>
-      </footer>
+      </footer>}
 
       {showCartBar && (
         <div className="cart-bar">
@@ -197,10 +200,10 @@ export default function ShopShell({
                 </div>
               </div>
 
-              <div className="chat-body" ref={chatBodyRef}>
+              <div className="chat-body" ref={chatBodyRef} aria-live="polite">
                 {history.map((m, idx) => (
                   <div key={idx} className={`bubble ${m.role === "user" ? "me" : "bot"}`}>
-                    {m.content}
+                    {m.role === "assistant" ? <AssistantText content={m.content}/> : m.content}
                   </div>
                 ))}
                 {chatBusy && (
@@ -235,7 +238,9 @@ export default function ShopShell({
               >
                 <input
                   className="input"
-                  style={{ minHeight: 40, padding: "8px 12px" }}
+                  aria-label="Pesan"
+                  maxLength={600}
+                  autoComplete="off"
                   placeholder="Tulis pertanyaanmu..."
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}

@@ -89,12 +89,16 @@ export default function TrackOrderPage() {
   }
 
   useEffect(() => {
-    api<PublicConfig>("/config")
-      .then(setConfig)
+    let active = true;
+    const refreshConfig = () => api<PublicConfig>("/config")
+      .then(value => { if (active) setConfig(value); })
       .catch(() => {});
+    refreshConfig();
     loadOrder(false);
     const interval = setInterval(() => loadOrder(true), 3000);
-    return () => clearInterval(interval);
+    const configInterval = setInterval(refreshConfig, 30000);
+    window.addEventListener("focus", refreshConfig);
+    return () => { active = false; clearInterval(interval); clearInterval(configInterval); window.removeEventListener("focus", refreshConfig); };
   }, [token]);
 
   const eventMap = useMemo(() => {
@@ -517,9 +521,9 @@ export default function TrackOrderPage() {
                       <span>{copied ? "Tautan Tersalin" : "Salin Link Tracking"}</span>
                     </button>
 
-                    <a
+                    {config?.whatsapp_number && <a
                       href={waAdminContactLink(
-                        config?.whatsapp_number || "6285157753982",
+                        config.whatsapp_number,
                         `Halo Admin Mie Oke, saya ingin menanyakan pesanan saya dengan nomor ${order.order_number}.`
                       )}
                       target="_blank"
@@ -528,7 +532,7 @@ export default function TrackOrderPage() {
                     >
                       <MessageCircle size={15} />
                       <span>Hubungi WA Admin</span>
-                    </a>
+                    </a>}
                   </div>
                 </div>
               </aside>

@@ -883,3 +883,50 @@ p { margin: 0; }
 .ops-date-range{display:flex;align-items:center;gap:10px;margin:0 0 16px;flex-wrap:wrap}
 .ops-date-range label{display:flex;align-items:center;gap:7px;font-size:10px;color:#80786d}
 .ops-date-range input{height:34px;border:1px solid #e5e0d7;border-radius:7px;padding:0 9px;background:#fff;font:inherit;font-size:10px;color:#4d473f}
+
+/* Pengaturan admin: kartu mengikuti visual dashboard dan tetap nyaman di HP. */
+.ops-settings-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;max-width:1100px}
+.ops-settings-panel{padding:clamp(18px,3vw,28px)}
+.ops-settings-heading{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+.ops-settings-heading h3{font-size:19px}.ops-settings-heading p{color:var(--ink-2);font-size:13px;margin-top:3px}
+.ops-settings-icon{width:46px;height:46px;border-radius:12px;background:var(--yolk-50);color:var(--chili);display:grid;place-items:center;flex:none}
+.ops-settings-form{display:grid;gap:17px}.ops-settings-form .field{min-width:0}.ops-settings-form .input{width:100%;font-size:16px;min-height:46px}
+.ops-settings-form label{font-size:13px;font-weight:700}.ops-settings-help{font-size:12px;line-height:1.55;color:var(--ink-2)}
+.ops-settings-error,.ops-settings-success{padding:10px 12px;border-radius:8px;font-size:13px;overflow-wrap:anywhere}
+.ops-settings-error{background:var(--chili-50);color:#932618}.ops-settings-success{background:var(--leaf-50);color:var(--leaf)}
+.ops-settings-form .ops-btn{font-size:14px;min-height:44px;white-space:normal}.ops-btn:disabled{opacity:.5;cursor:not-allowed}
+.ops-show-password{justify-self:start;min-height:36px;font-size:13px}.ops-settings-logout{margin-top:18px;display:none}
+@media(max-width:900px){.ops-settings-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.ops-settings-logout{display:inline-flex}.ops-sidebar .ops-nav-item{font-size:clamp(7px,2.15vw,10px)}.ops-sidebar .ops-nav-item svg{width:17px;height:17px}}
+
+/* Asisten AI: ukuran teks, viewport dinamis dan area scroll yang independen. */
+.chat-page{width:100%;max-width:1120px;padding:24px clamp(14px,3vw,28px) 28px;display:flex;flex-direction:column;min-width:0}
+.chat-page-head{align-items:center;gap:14px;margin-bottom:18px}.chat-page-head h1{font-size:clamp(23px,3vw,32px)}
+.chat-page-head>div>p,.chat-back{font-size:14px}.chat-mark{width:38px;height:38px;flex:none}.chat-page-head .btn{min-height:44px;font-size:14px}
+.chat-window{height:clamp(420px,calc(100vh - 200px),850px);height:clamp(420px,calc(100dvh - 200px),850px);min-height:0;border-radius:18px}
+.chat-window-top{height:70px;padding:0 20px;flex-shrink:0}.chat-bot-avatar{width:44px;height:44px}.chat-bot-avatar svg{width:21px;height:21px}
+.chat-window-top b{font-size:16px}.chat-window-top small{font-size:12px;color:var(--ink-2)}
+.chat-body-clean{min-height:0;flex:1 1 0;overscroll-behavior:contain;padding:clamp(15px,3vw,28px);gap:18px}
+.chat-message-row{max-width:min(90%,780px);min-width:0;gap:10px;align-items:flex-end}.chat-message-row.assistant-row{align-self:flex-start}.chat-message-row.user-row{max-width:85%}
+.chat-mini-avatar{width:32px;height:32px}.chat-mini-avatar svg{width:16px;height:16px}
+.chat-bubble-clean{font-size:16px;line-height:1.7;padding:13px 17px;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.chat-formatted{white-space:normal;overflow-wrap:anywhere}.chat-formatted p{margin-bottom:9px}.chat-formatted ul{padding-left:21px}
+.chat-quick-actions{flex-shrink:0;flex-wrap:wrap;overflow-x:visible;padding:12px 18px;gap:8px}
+.chat-quick-actions button{font-size:13px;min-height:38px;padding:7px 13px;color:var(--ink-2)}
+.chat-input-clean{flex-shrink:0;padding:13px 18px;gap:10px}.chat-input-clean input,.chat-panel .chat-input input{flex:1;min-width:0;width:100%;font-size:16px;min-height:48px;padding:10px 13px}
+.chat-input-clean .btn{min-width:50px;min-height:48px}.chat-input-clean .btn svg{width:20px;height:20px}
+.chat-footnote{flex-shrink:0;font-size:11px;color:var(--ink-2);padding:0 14px 12px}
+.chat-panel{width:min(480px,calc(100vw - 32px));height:min(690px,calc(100vh - 32px));height:min(690px,calc(100dvh - 32px));max-height:100dvh}
+.chat-panel .chat-head,.chat-panel .chat-input{flex-shrink:0}.chat-panel .chat-head{padding:14px 16px}.chat-panel .chat-body{min-height:0;flex:1 1 0;overscroll-behavior:contain;gap:14px}
+.chat-panel .bubble{font-size:16px;line-height:1.65;overflow-wrap:anywhere;max-width:92%}.chat-panel .chat-input .btn{min-height:48px}.chat-panel .chip{min-height:38px}
+.chat-menu-modal{max-height:min(90dvh,850px)}.chat-menu-grid{min-height:0;overscroll-behavior:contain}.chat-menu-modal>header,.chat-menu-modal>footer{flex-shrink:0}
+.chat-menu-copy h3,.chat-menu-copy>b{font-size:16px}.chat-menu-copy p{font-size:13px;min-height:0}.chat-menu-copy>small{font-size:11px}.chat-menu-modal>footer{font-size:12px;gap:8px;flex-wrap:wrap}
+@media(max-width:650px){
+ .chat-page{padding:12px 10px 12px}.chat-page-head{gap:8px;margin-bottom:12px;align-items:flex-end}.chat-page-head h1{font-size:21px;gap:6px}.chat-page-head>div>p{font-size:12px}.chat-back{font-size:13px;margin-bottom:5px}.chat-mark{width:30px;height:30px}.chat-page-head .btn{font-size:12px;padding:0 9px;min-height:40px;gap:5px}
+ .chat-window{height:max(360px,calc(100vh - 170px));height:max(360px,calc(100dvh - 170px));border-radius:13px}.chat-window-top{height:58px;padding:0 13px}.chat-bot-avatar{width:37px;height:37px}.chat-window-top b{font-size:15px}
+ .chat-body-clean{padding:13px 10px;gap:13px}.chat-message-row,.chat-message-row.user-row{max-width:96%;gap:6px}.chat-mini-avatar{width:26px;height:26px}.chat-bubble-clean{font-size:16px;padding:10px 12px;line-height:1.6}
+ .chat-quick-actions{flex-wrap:nowrap;overflow-x:auto;padding:8px 10px;gap:6px}.chat-quick-actions button{min-height:36px;font-size:12px}.chat-input-clean{padding:9px 10px;gap:7px}.chat-footnote{font-size:10px;padding-bottom:8px}
+ .chat-panel{inset:auto 8px 8px;width:auto;height:calc(100vh - 16px);height:calc(100dvh - 16px);max-height:680px;bottom:max(8px,env(safe-area-inset-bottom));border-radius:14px}.chat-panel .chat-head{padding:10px 12px}.chat-panel .chat-body{padding:12px}.chat-panel .chat-input{padding:9px}.chat-panel .chat-input .btn{padding:0 12px}.chat-panel .chat-head .btn{font-size:12px;padding:0 8px}
+ .chat-menu-overlay{padding:10px}.chat-menu-modal{max-height:90dvh}.chat-menu-copy h3,.chat-menu-copy>b{font-size:14px}.chat-menu-copy p{font-size:12px}.chat-menu-copy .btn{font-size:12px;white-space:normal;padding:0 8px}
+}
+@media(max-width:360px){.chat-page-head h1{font-size:18px}.chat-mark{display:none}.chat-page-head .btn{font-size:11px}.chat-panel .chat-input .btn span{display:none}}

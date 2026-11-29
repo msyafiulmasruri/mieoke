@@ -7,12 +7,13 @@ import {
   LayoutDashboard, ClipboardList, Utensils, ChartColumn, MessageSquare,
   History, LogOut, RefreshCw, Plus, Search, X, Pencil, Eye, EyeOff,
   Trash2, MapPin, Phone, Clock3, Check, ChevronRight, Navigation,
-  Radio, Square, ExternalLink, CalendarDays, PackageCheck
+  Radio, Square, ExternalLink, CalendarDays, PackageCheck, Settings
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis
 } from "recharts";
+import AdminSettings from "@/components/AdminSettings";
 import LiveTrackingMap from "@/components/LiveTrackingMap";
 import {
   api, clearAdminToken, formatDateShort, formatDateTimeWIB, formatTimeWIB,
@@ -20,7 +21,7 @@ import {
   token, waDeliveryTemplate, waReviewTemplate
 } from "@/lib/api";
 
-type Tab = "ringkasan" | "pesanan" | "menu" | "penjualan" | "ulasan" | "riwayat";
+type Tab = "ringkasan" | "pesanan" | "menu" | "penjualan" | "ulasan" | "riwayat" | "pengaturan";
 type Summary = {
   orders_today:number; completed_today:number; status_counts:Record<string,number>;
   items_sold_today:number; top_menus_today:{menu:string;quantity:number;variants:any[]}[];
@@ -38,6 +39,7 @@ const nav: {id:Tab;label:string;icon:any}[] = [
   {id:"penjualan",label:"Penjualan",icon:ChartColumn},
   {id:"ulasan",label:"Ulasan",icon:MessageSquare},
   {id:"riwayat",label:"Riwayat",icon:History},
+  {id:"pengaturan",label:"Pengaturan",icon:Settings},
 ];
 const statusNames:Record<string,string> = {
   awaiting_payment:"Menunggu pembayaran", waiting_confirmation:"Perlu konfirmasi",
@@ -329,6 +331,7 @@ export default function AdminDashboardPage() {
           </section>
         </div>}
 
+        {tab==="pengaturan"&&<AdminSettings onAccountChanged={()=>{stopGps();router.replace("/admin/login");}}/>}
         {tab==="riwayat"&&<div className="ops-content">
           <div className="ops-page-intro"><div><h2>Riwayat pesanan</h2><p>Cari pesanan yang pernah masuk.</p></div></div>
           <section className="ops-panel"><div className="ops-history-filters"><div className="ops-search"><Search size={16}/><input placeholder="Cari nomor pesanan, nama, atau WhatsApp" value={historyQuery} onChange={e=>{setHistoryQuery(e.target.value);setHistoryPage(1);}} onKeyDown={e=>e.key==="Enter"&&loadHistory()}/></div><select value={historyStatus} onChange={e=>{setHistoryStatus(e.target.value);setHistoryPage(1);}}><option value="">Semua status</option>{statusOrder.map(s=><option key={s} value={s}>{statusNames[s]}</option>)}</select><input type="date" value={historyStart} onChange={e=>{setHistoryStart(e.target.value);setHistoryPage(1);}}/><input type="date" value={historyEnd} onChange={e=>{setHistoryEnd(e.target.value);setHistoryPage(1);}}/><button className="ops-btn ops-btn-primary" onClick={loadHistory}>Cari</button></div>

@@ -1,4 +1,4 @@
-import os, re, html, math, secrets, threading
+import os, re, html, math, secrets, threading, hashlib, hmac
 from datetime import datetime, timedelta, date, time
 from pathlib import Path
 from functools import lru_cache
@@ -8,12 +8,16 @@ from zoneinfo import ZoneInfo
 import joblib
 from fastapi import FastAPI, Depends, HTTPException, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine, String, Integer, Float, Boolean, DateTime, ForeignKey, Text, JSON, or_, text as sql_text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, Session, selectinload
 from sqlalchemy.pool import NullPool
-from jose import jwt
+from sqlalchemy.exc import IntegrityError
+from jose import jwt, JWTError
 from passlib.context import CryptContext
 from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
 from groq import Groq
@@ -38,7 +42,6 @@ class Settings(BaseSettings):
     admin_email: str = "admin@mieoke.local"
     admin_password: str = "change-me"
     public_base_url: str = "http://localhost:3000"
-    whatsapp_business_number: str = ""
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_temperature: float = 0.3
@@ -107,6 +110,12 @@ class Admin(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+
+
+class StoreConfig(Base):
+    __tablename__ = "store_config"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    whatsapp_number: Mapped[str] = mapped_column(String(25), default="", nullable=False)
 
 
 class Menu(Base):
@@ -359,22 +368,43 @@ def order_query(db: Session):
 # ---------------------------------------------------------------------------
 # Autentikasi admin
 # ---------------------------------------------------------------------------
-def token_for(email: str) -> str:
+def credential_version(admin: Admin) -> str:
+    # Mengikat sesi pada kredensial saat ini tanpa menyimpan hash password di JWT.
+    return hmac.new(settings.jwt_secret_key.encode(),
+                    f"{admin.id}:{admin.email}:{admin.password_hash}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def token_for(admin: Admin) -> str:
     exp = datetime.utcnow() + timedelta(minutes=settings.jwt_expire_minutes)
-    return jwt.encode({"sub": email, "exp": exp}, settings.jwt_secret_key, algorithm="HS256")
+    return jwt.encode({"sub": str(admin.id), "ver": credential_version(admin), "exp": exp},
+                      settings.jwt_secret_key, algorithm="HS256")
 
 
 def admin_required(authorization: str = Header(default=""), db: Session = Depends(db_session)) -> Admin:
-    email = None
+    admin = None
     if authorization.startswith("Bearer "):
         try:
-            email = jwt.decode(authorization[7:], settings.jwt_secret_key, algorithms=["HS256"]).get("sub")
-        except Exception:
-            email = None
-    admin = db.query(Admin).filter_by(email=email).first() if email else None
+            claims = jwt.decode(authorization[7:], settings.jwt_secret_key, algorithms=["HS256"], options={"require_exp": True})
+            admin_id = int(claims["sub"])
+            version = claims.get("ver", "")
+            candidate = db.get(Admin, admin_id)
+            if candidate and isinstance(version, str) and hmac.compare_digest(version, credential_version(candidate)):
+                admin = candidate
+        except (ValueError, TypeError, KeyError, JWTError):
+            pass
     if not admin:
         raise HTTPException(401, "Sesi admin berakhir. Silakan masuk kembali.")
     return admin
+
+
+def valid_password(raw: str) -> bool:
+    return 0 < len(raw.encode("utf-8")) <= 72
+
+
+def business_number(db: Session) -> str:
+    config = db.get(StoreConfig, 1)
+    return config.whatsapp_number if config else ""
 
 
 # ---------------------------------------------------------------------------
@@ -435,6 +465,16 @@ def predict(text: str):
 class LoginInput(BaseModel):
     email: str
     password: str
+
+
+class StoreSettingsInput(BaseModel):
+    whatsapp_number: str = Field(max_length=40)
+
+
+class AccountSettingsInput(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: Optional[str] = Field(default=None, max_length=256)
 
 
 class ItemInput(BaseModel):
@@ -584,6 +624,14 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(RequestValidationError)
+async def safe_validation_error(request, exc):
+    if request.url.path in {"/api/v1/admin/settings/account", "/api/v1/auth/login"}:
+        # Jangan sertakan isi password dalam respons validasi.
+        return JSONResponse(status_code=422, content={"detail": "Data akun tidak valid. Periksa email dan panjang password."})
+    return await request_validation_exception_handler(request, exc)
+
+
 SEED_MENUS = [
     dict(name="Mie Oke Original", category="Mie", sort_order=1, price=15000,
          description="Mie dengan bumbu khas Mie Oke. Pilih level pedas sesuai selera.",
@@ -598,8 +646,10 @@ SEED_MENUS = [
 
 
 def init_database():
-    Base.metadata.create_all(engine)
     with engine.begin() as conn:
+        # Serialisasi migrasi saat beberapa instance Vercel melakukan cold start.
+        conn.execute(sql_text("SELECT pg_advisory_xact_lock(672001)"))
+        Base.metadata.create_all(conn)
         for col_sql in (
             "ALTER TABLE menus ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_lat DOUBLE PRECISION",
@@ -612,8 +662,12 @@ def init_database():
             conn.execute(sql_text(col_sql))
     db = SessionLocal()
     try:
-        if not db.query(Admin).filter_by(email=settings.admin_email.lower()).first():
-            db.add(Admin(email=settings.admin_email.lower(), password_hash=pwd.hash(settings.admin_password)))
+        db.execute(sql_text("SELECT pg_advisory_xact_lock(672002)"))
+        # ENV hanya untuk membuat akun pertama, bukan reset akun ketika email berubah.
+        if db.query(Admin.id).first() is None:
+            db.add(Admin(email=settings.admin_email.strip().lower(), password_hash=pwd.hash(settings.admin_password)))
+        if db.get(StoreConfig, 1) is None:
+            db.add(StoreConfig(id=1, whatsapp_number=""))
         if db.query(Menu).count() == 0:
             db.add_all([Menu(**m) for m in SEED_MENUS])
         db.commit()
@@ -653,12 +707,12 @@ def health():
 
 # ----- Publik ---------------------------------------------------------------
 @app.get("/api/v1/config")
-def public_config():
+def public_config(db: Session = Depends(db_session)):
     return {
         "store_name": settings.store_name,
         "store_lat": settings.store_lat,
         "store_lng": settings.store_lng,
-        "whatsapp_number": settings.whatsapp_business_number,
+        "whatsapp_number": business_number(db),
         "payment_mode": settings.payment_mode,
         "assistant_enabled": bool(settings.groq_api_key),
     }
@@ -762,7 +816,7 @@ Gaya menjawab:
 
 Aturan informasi:
 - Hanya gunakan data menu di bawah. Jangan mengarang menu, harga, promo, jam buka, ongkir, atau area antar.
-- Jika ditanya hal yang tidak tersedia di data, arahkan pelanggan menghubungi admin lewat WhatsApp{wa}.
+- Jika ditanya hal yang tidak tersedia di data, gunakan informasi kontak berikut tanpa mengarang nomor: {wa}.
 - Jangan meminta PIN, OTP, kata sandi, atau informasi pembayaran rahasia.
 - Jangan meminta data pribadi yang tidak diperlukan.
 
@@ -779,8 +833,10 @@ Menu yang tersedia:
 
 @app.post("/api/v1/chat")
 def chat(p: ChatInput, db: Session = Depends(db_session)):
+    number = business_number(db)
+    contact = f"Hubungi admin melalui WhatsApp di +{number}." if number else "Kontak WhatsApp admin belum tersedia di website."
     if not settings.groq_api_key:
-        return {"reply": "Asisten belum aktif. Silakan hubungi admin Mie Oke lewat WhatsApp."}
+        return {"reply": f"Asisten belum aktif. {contact}"}
     rows = db.query(Menu).filter_by(available=True).order_by(Menu.sort_order).all()
     menu_text = "\n".join(
         f"- {m.name} ({m.category}) Rp{m.price:,}".replace(",", ".")
@@ -788,7 +844,7 @@ def chat(p: ChatInput, db: Session = Depends(db_session)):
         + (f". {m.description}" if m.description else "")
         for m in rows
     ) or "- (menu belum diisi)"
-    wa = f" (nomor {settings.whatsapp_business_number})" if settings.whatsapp_business_number else ""
+    wa = contact
     messages = [{"role": "system", "content": CHAT_PROMPT.format(store=settings.store_name, wa=wa, menu=menu_text)}]
     for x in p.history[-8:]:
         if x.get("role") in ("user", "assistant") and isinstance(x.get("content"), str):
@@ -809,7 +865,7 @@ def chat(p: ChatInput, db: Session = Depends(db_session)):
                 return {"reply": content}
         except Exception:
             continue
-    raise HTTPException(502, "Asisten sedang sibuk. Coba lagi sebentar atau hubungi admin lewat WhatsApp.")
+    raise HTTPException(502, f"Asisten sedang sibuk. Coba lagi sebentar. {contact}")
 
 
 # ----- Pembayaran ----------------------------------------------------------
@@ -838,14 +894,66 @@ def doku_callback():
 @app.post("/api/v1/auth/login")
 def login(p: LoginInput, db: Session = Depends(db_session)):
     a = db.query(Admin).filter_by(email=p.email.strip().lower()).first()
-    if not a or not pwd.verify(p.password, a.password_hash):
+    if not a or not valid_password(p.password) or not pwd.verify(p.password, a.password_hash):
         raise HTTPException(401, "Email atau password salah.")
-    return {"access_token": token_for(a.email), "token_type": "bearer", "email": a.email}
+    return {"access_token": token_for(a), "token_type": "bearer", "email": a.email}
 
 
 @app.get("/api/v1/auth/me")
 def me(a: Admin = Depends(admin_required)):
     return {"email": a.email}
+
+
+# ----- Admin: Pengaturan toko dan akun ---------------------------------------
+@app.get("/api/v1/admin/settings")
+def get_admin_settings(db: Session = Depends(db_session), a: Admin = Depends(admin_required)):
+    return {"email": a.email, "whatsapp_number": business_number(db)}
+
+
+@app.put("/api/v1/admin/settings/store")
+def update_store_settings(p: StoreSettingsInput, db: Session = Depends(db_session), a: Admin = Depends(admin_required)):
+    raw = p.whatsapp_number.strip()
+    if raw and not re.fullmatch(r"[+0-9() .-]+", raw):
+        raise HTTPException(422, "Nomor WhatsApp hanya boleh berisi angka dan pemisah nomor.")
+    number = normalize_phone(raw) if raw else ""
+    if number and not re.fullmatch(r"628[0-9]{7,12}", number):
+        raise HTTPException(422, "Gunakan nomor seluler Indonesia (08... atau +628...).")
+    config = db.get(StoreConfig, 1)
+    if config is None:
+        config = StoreConfig(id=1, whatsapp_number=number)
+        db.add(config)
+    else:
+        config.whatsapp_number = number
+    db.commit()
+    return {"email": a.email, "whatsapp_number": number, "message": "Pengaturan WhatsApp tersimpan."}
+
+
+@app.put("/api/v1/admin/settings/account")
+def update_account_settings(p: AccountSettingsInput, db: Session = Depends(db_session), a: Admin = Depends(admin_required)):
+    # Kunci baris akun agar dua perubahan kredensial tidak saling menimpa.
+    admin = db.query(Admin).filter_by(id=a.id).populate_existing().with_for_update().first()
+    if admin is None or not valid_password(p.current_password) or not pwd.verify(p.current_password, admin.password_hash):
+        raise HTTPException(400, "Password saat ini salah.")
+    email = p.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(422, "Format email tidak valid.")
+    if db.query(Admin.id).filter(Admin.email == email, Admin.id != admin.id).first():
+        raise HTTPException(409, "Email sudah digunakan oleh akun lain.")
+    if p.new_password is not None:
+        if len(p.new_password) < 8 or not valid_password(p.new_password) or not p.new_password.strip():
+            raise HTTPException(422, "Password baru minimal 8 karakter dan maksimal 72 byte.")
+        if pwd.verify(p.new_password, admin.password_hash):
+            raise HTTPException(422, "Password baru harus berbeda dari password saat ini.")
+        admin.password_hash = pwd.hash(p.new_password)
+    if email == admin.email and p.new_password is None:
+        raise HTTPException(422, "Belum ada perubahan akun.")
+    admin.email = email
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Email sudah digunakan oleh akun lain.")
+    return {"email": admin.email, "message": "Akun diperbarui. Silakan masuk kembali."}
 
 
 # ----- Admin: Kelola Menu (Tanpa Stok) --------------------------------------

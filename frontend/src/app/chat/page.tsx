@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Send, Sparkles, Utensils, X, ArrowUpRight } from "lucide-react";
+import AssistantText from "@/components/AssistantText";
 import ShopShell from "@/components/ShopShell";
 import FoodArtwork from "@/components/FoodArtwork";
 import { api, MenuItem, rupiah } from "@/lib/api";
@@ -13,33 +14,6 @@ interface ChatMessage {
 }
 
 const SUGGESTIONS = ["Lihat menu", "Ada pilihan pedas?", "Pembayaran QRIS atau COD?", "Cara lacak pesanan"];
-
-function renderInline(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) =>
-    part.startsWith("**") && part.endsWith("**")
-      ? <strong key={i}>{part.slice(2, -2)}</strong>
-      : <span key={i}>{part}</span>
-  );
-}
-
-function AssistantText({ content }: { content: string }) {
-  const lines = content.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-  const blocks: { type: "p" | "list"; lines: string[] }[] = [];
-  lines.forEach(line => {
-    const isList = /^([-•]|\d+[.)])\s+/.test(line);
-    const clean = line.replace(/^([-•]|\d+[.)])\s+/, "");
-    const last = blocks[blocks.length - 1];
-    if (isList && last?.type === "list") last.lines.push(clean);
-    else if (isList) blocks.push({ type: "list", lines: [clean] });
-    else blocks.push({ type: "p", lines: [line] });
-  });
-  return <div className="chat-formatted">{blocks.map((block, i) =>
-    block.type === "list"
-      ? <ul key={i}>{block.lines.map((line,j)=><li key={j}>{renderInline(line)}</li>)}</ul>
-      : <p key={i}>{renderInline(block.lines.join(" "))}</p>
-  )}</div>;
-}
 
 function wantsMenu(text: string) {
   return /(lihat|tampilkan|daftar|pilihan|rekomendasi|ada).{0,24}(menu|makanan|minuman)|(menu|makanan|minuman).{0,24}(apa saja|yang tersedia|pilihannya)/i.test(text)
@@ -97,10 +71,10 @@ export default function ChatPage() {
         body: JSON.stringify({ message: text, history: prev }),
       });
       setHistory([...next, { role: "assistant", content: res.reply }]);
-    } catch {
+    } catch (e) {
       setHistory([...next, {
         role: "assistant",
-        content: "Maaf, aku belum bisa menjawab sekarang. Coba lagi sebentar atau hubungi admin Mie Oke.",
+        content: e instanceof Error && e.message.startsWith("Asisten sedang sibuk") ? e.message : "Maaf, aku belum bisa menjawab sekarang. Coba lagi sebentar.",
       }]);
     } finally {
       setBusy(false);
@@ -108,7 +82,7 @@ export default function ChatPage() {
   }
 
   return (
-    <ShopShell hideFloatingChat hideStickyCart>
+    <ShopShell hideFloatingChat hideStickyCart hideFooter>
       <main className="container chat-page">
         <div className="chat-page-head">
           <div>
@@ -143,7 +117,7 @@ export default function ChatPage() {
             {SUGGESTIONS.map(s => <button key={s} type="button" onClick={() => handleSend(s)} disabled={busy}>{s}</button>)}
           </div>
           <form className="chat-input chat-input-clean" onSubmit={e=>{e.preventDefault();handleSend();}}>
-            <input aria-label="Pesan" placeholder="Tulis pertanyaan..." value={input} onChange={e=>setInput(e.target.value)}/>
+            <input className="input" aria-label="Pesan" maxLength={600} autoComplete="off" placeholder="Tulis pertanyaan..." value={input} onChange={e=>setInput(e.target.value)}/>
             <button type="submit" className="btn btn-primary" disabled={busy||!input.trim()} aria-label="Kirim pesan"><Send size={16}/></button>
           </form>
           <div className="chat-footnote">Jangan kirim PIN, OTP, atau informasi pembayaran rahasia.</div>

@@ -361,6 +361,6 @@ export function waReviewTemplate(o: OrderAdmin): string {
 }
 
 export function waAdminContactLink(whatsappNumber: string, text: string): string {
-  const clean = (whatsappNumber || "6285157753982").replace(/\D/g, "").replace(/^0/, "62");
+  const clean = whatsappNumber.replace(/\D/g, "").replace(/^0/, "62");
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }

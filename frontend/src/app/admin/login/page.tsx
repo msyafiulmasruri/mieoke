@@ -8,12 +8,17 @@ import { api, setAdminToken, token } from "@/lib/api";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("admin@mieoke.local");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
+    if (sessionStorage.getItem("mieoke_account_updated")) {
+      sessionStorage.removeItem("mieoke_account_updated");
+      setNotice("Akun berhasil diperbarui. Masuk menggunakan email dan password terbaru.");
+    }
     if (token()) {
       api("/auth/me")
         .then(() => router.replace("/admin"))
@@ -75,6 +80,7 @@ export default function AdminLoginPage() {
             <p className="small muted">Masukkan email dan password admin untuk mengelola operasional Mie Oke.</p>
           </div>
 
+          {notice && <div className="ops-settings-success" role="status">{notice}</div>}
           {err && <div className="alert alert-error">{err}</div>}
 
           <div className="field">
@@ -83,7 +89,8 @@ export default function AdminLoginPage() {
               id="admin-email"
               type="email"
               className="input"
-              placeholder="admin@mieoke.local"
+              placeholder="Masukkan email admin"
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -97,6 +104,7 @@ export default function AdminLoginPage() {
               type="password"
               className="input"
               placeholder="Masukkan password admin"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
