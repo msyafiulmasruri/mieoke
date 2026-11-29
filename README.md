@@ -135,6 +135,8 @@ npm run dev
 
 Panduan langkah demi langkah hosting frontend & backend di **Vercel** dengan database **Neon PostgreSQL** tersedia di **[DEPLOY_VERCEL_NEON.md](DEPLOY_VERCEL_NEON.md)**.
 
+Skema database PostgreSQL dapat dijalankan secara opsional melalui Neon SQL Editor dari `backend/sql/schema.sql`. Jika tidak dijalankan manual, backend tetap membuat tabel dan data awal saat pertama kali mengakses database. Contoh environment production ada di `backend/.env.production.example` dan `frontend/.env.production.example`; ganti placeholder lalu masukkan nilainya ke Vercel Environment Variables.
+
 ---
 
 ## Struktur Direktori
@@ -144,16 +146,20 @@ Project/
 ├── backend/
 │   ├── app/
 │   │   └── main.py                 # Aplikasi utama FastAPI, model DB, endpoint publik & admin
+│   ├── sql/
+│   │   └── schema.sql              # Skema PostgreSQL untuk Neon (opsional dijalankan manual)
 │   ├── models/
 │   │   ├── model_sentimen_mie_oke.joblib             # Model SVM + TF-IDF + kamus slang & stopword
 │   │   └── konfigurasi_preprocessing_mie_oke.json    # Urutan pipeline preprocessing NLP
 │   ├── .env.example                # Template variabel environment backend
+│   ├── .env.production.example     # Contoh variabel untuk Vercel production
 │   └── requirements.txt            # Daftar pustaka Python
 ├── frontend/
 │   ├── src/
 │   │   ├── app/                    # Halaman Next.js App Router (/, /menu, /keranjang, /checkout, /track, /chat, /admin)
 │   │   ├── components/             # Komponen UI (ShopShell, MenuCard, MapPicker, LiveTrackingMap, dll.)
 │   │   └── lib/api.ts              # Helper pemanggilan API, keranjang lokal, & generator template WhatsApp
+│   ├── .env.production.example     # Contoh variabel frontend untuk Vercel production
 │   ├── .env.local.example          # Template variabel environment frontend
 │   └── package.json                # Dependensi & skrip npm
 └── README.md

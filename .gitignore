@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 !.env.local.example
+!.env.production.example
 backend/.env
 frontend/.env
 frontend/.env.local

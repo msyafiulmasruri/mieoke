@@ -43,7 +43,7 @@ export default function MenuDetailPage() {
       name: menu.name,
       variant,
       note: note.trim(),
-      image_url: menu.image_url,
+      image_url: menu.image_url ?? undefined,
       unit_price: unitPrice,
       quantity,
     });

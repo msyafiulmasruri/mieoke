@@ -56,6 +56,7 @@ Frontend Next.js (Vercel)  ──fetch──►  Backend FastAPI (Vercel Python)
 
 > Tidak perlu mengubah `postgresql://` menjadi `postgresql+psycopg://`; backend menormalkannya otomatis.
 > Tabel, akun admin, dan menu awal **dibuat otomatis** saat backend pertama kali menerima request.
+> Jika ingin menyiapkan tabel secara manual, jalankan [`backend/sql/schema.sql`](backend/sql/schema.sql) lewat Neon Console → **SQL Editor** sebelum deploy backend. SQL ini membuat skema saja; backend tetap membuat akun admin dan menu awal dari environment saat request database pertama.
 
 ---
 
@@ -91,6 +92,8 @@ Frontend Next.js (Vercel)  ──fetch──►  Backend FastAPI (Vercel Python)
    | `MODEL_PATH` | `models/model_sentimen_mie_oke.joblib` |
    | `PREPROCESS_CONFIG_PATH` | `models/konfigurasi_preprocessing_mie_oke.json` |
 
+   Template lengkap yang bisa dijadikan acuan tersedia di [`backend/.env.production.example`](backend/.env.production.example). Ganti placeholder dengan nilai production, terutama URL Neon, domain frontend, email admin, dan password kuat. Masukkan variabel satu per satu di dashboard Vercel; jangan unggah file env atau commit kredensial.
+
 4. Klik **Deploy** dan tunggu hingga selesai (build pertama agak lama karena memasang scikit-learn).
 5. **Samakan region fungsi dengan Neon** (mengurangi latensi query):
    Project `mieoke-api` → **Settings → Functions → Function Region** → pilih **Singapore (sin1)** → Save → **Redeploy**.
@@ -116,6 +119,8 @@ Frontend Next.js (Vercel)  ──fetch──►  Backend FastAPI (Vercel Python)
    |---|---|
    | `NEXT_PUBLIC_API_BASE_URL` | `https://mieoke-api.vercel.app/api/v1` |
    | `NEXT_PUBLIC_STORE_NAME` | `Mie Oke` |
+
+   Template frontend tersedia di [`frontend/.env.production.example`](frontend/.env.production.example). Ganti domain backend dengan URL project backend yang sudah aktif.
 
    > Perhatikan akhiran **`/api/v1`** dan **tanpa** garis miring di akhir.
 4. Klik **Deploy**.
