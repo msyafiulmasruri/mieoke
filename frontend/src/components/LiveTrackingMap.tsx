@@ -34,7 +34,7 @@ export default function LiveTrackingMap({
   }>({});
   const fittedOnceRef = useRef(false);
   const hadCourierRef = useRef(false);
-  const store = storeLocation || { lat: -7.2655, lng: 112.7485, name: "Mie Oke" };
+  const store = storeLocation || { lat: -7.291629, lng: 112.8079349, name: "Mie Oke" };
   const dest = destinationLocation;
   const courier = courierLocation || null;
   const mapFocus = courier || store;

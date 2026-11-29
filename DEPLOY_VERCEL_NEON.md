@@ -81,8 +81,8 @@ Frontend Next.js (Vercel)  ──fetch──►  Backend FastAPI (Vercel Python)
    | `CORS_ORIGINS` | `http://localhost:3000` *(sementara, diganti di Langkah 4)* |
    | `PUBLIC_BASE_URL` | `http://localhost:3000` *(sementara, diganti di Langkah 4)* |
    | `STORE_NAME` | `Mie Oke` |
-   | `STORE_LAT` | *latitude outlet* (contoh `-7.2655`) |
-   | `STORE_LNG` | *longitude outlet* (contoh `112.7485`) |
+   | `STORE_LAT` | `-7.291629` |
+   | `STORE_LNG` | `112.8079349` |
    | `WHATSAPP_BUSINESS_NUMBER` | `62xxxxxxxxxx` |
    | `GROQ_API_KEY` | *API key Groq* |
    | `GROQ_MODEL` | `openai/gpt-oss-120b` |

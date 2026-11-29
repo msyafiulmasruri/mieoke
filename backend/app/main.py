@@ -38,8 +38,8 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     store_name: str = "Mie Oke"
-    store_lat: float = -7.2655
-    store_lng: float = 112.7485
+    store_lat: float = -7.291629
+    store_lng: float = 112.8079349
     database_url: str
     jwt_secret_key: str
     jwt_expire_minutes: int = 720
