@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import ShopShell from "@/components/ShopShell";
 import FoodArtwork from "@/components/FoodArtwork";
-import { CartItem, getCart, rupiah, updateCartNote, updateCartQty } from "@/lib/api";
+import { CartItem, getCart, imageSrc, rupiah, updateCartNote, updateCartQty } from "@/lib/api";
 
 export default function CartPage() {
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -39,7 +39,7 @@ export default function CartPage() {
             <section className="cart-items">
               {cart.map((item, index) => (
                 <article className="cart-item-card" key={item.key}>
-                  <div className="cart-item-art">{item.image_url ? <img className="food-photo" src={item.image_url} alt={item.name} loading="lazy"/> : <FoodArtwork variant={item.menu_id || index}/>}</div>
+                  <div className="cart-item-art">{item.image_url ? <img className="food-photo" src={imageSrc(item.image_url)} alt={item.name} loading="lazy"/> : <FoodArtwork variant={item.menu_id || index}/>}</div>
                   <div className="cart-item-main">
                     <div className="row between wrap gap-8">
                       <div><h2>{item.name}</h2>{item.variant && <span className="cart-variant">{item.variant}</span>}</div>

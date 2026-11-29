@@ -1,4 +1,5 @@
 import os, re, html, math, secrets, threading, hashlib, hmac
+from io import BytesIO
 from datetime import datetime, timedelta, date, time
 from pathlib import Path
 from functools import lru_cache
@@ -6,14 +7,15 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 import joblib
-from fastapi import FastAPI, Depends, HTTPException, Header, Query
+from PIL import Image, ImageOps, UnidentifiedImageError
+from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import create_engine, String, Integer, Float, Boolean, DateTime, ForeignKey, Text, JSON, or_, text as sql_text
+from sqlalchemy import create_engine, String, Integer, Float, Boolean, DateTime, Date, ForeignKey, Text, JSON, LargeBinary, UniqueConstraint, Index, func, or_, text as sql_text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, Session, selectinload
 from sqlalchemy.pool import NullPool
 from sqlalchemy.exc import IntegrityError
@@ -23,6 +25,9 @@ from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
 from groq import Groq
 
 BASE_DIR = Path(__file__).resolve().parents[1]
+MAX_MENU_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024
+MAX_MENU_IMAGE_STORED_BYTES = 512 * 1024
+MAX_MENU_IMAGE_PIXELS = 20_000_000
 
 
 # ---------------------------------------------------------------------------
@@ -116,6 +121,32 @@ class StoreConfig(Base):
     __tablename__ = "store_config"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     whatsapp_number: Mapped[str] = mapped_column(String(25), default="", nullable=False)
+
+
+class MenuImage(Base):
+    __tablename__ = "menu_images"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
+class Employee(Base):
+    __tablename__ = "employees"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+Index("uq_employees_name_lower", func.lower(Employee.name), unique=True)
+
+
+class AttendanceRecord(Base):
+    __tablename__ = "attendance_records"
+    __table_args__ = (UniqueConstraint("employee_id", "work_date", name="uq_attendance_employee_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"))
+    work_date: Mapped[date] = mapped_column(Date, index=True)
+    check_in_at: Mapped[datetime] = mapped_column(DateTime)
+    check_out_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class Menu(Base):
@@ -477,6 +508,10 @@ class AccountSettingsInput(BaseModel):
     new_password: Optional[str] = Field(default=None, max_length=256)
 
 
+class EmployeeInput(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+
+
 class ItemInput(BaseModel):
     menu_id: int
     quantity: int = Field(ge=1, le=30)
@@ -545,6 +580,48 @@ def serialize_menu(m: Menu) -> dict:
         "sort_order": m.sort_order,
         "variants": m.variants or [],
     }
+
+
+def compress_menu_image(raw: bytes) -> tuple[bytes, int, int]:
+    try:
+        with Image.open(BytesIO(raw)) as original:
+            if original.format not in {"JPEG", "PNG", "WEBP"}:
+                raise ValueError("Format foto harus JPG, PNG, atau WebP.")
+            if original.width * original.height > MAX_MENU_IMAGE_PIXELS:
+                raise ValueError("Resolusi foto terlalu besar.")
+            image = ImageOps.exif_transpose(original)
+            image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+            mode = "RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB"
+            image = image.convert(mode)
+            output = BytesIO()
+            for quality in (82, 72, 62):
+                output.seek(0)
+                output.truncate()
+                image.save(output, format="WEBP", quality=quality, method=6)
+                if output.tell() <= MAX_MENU_IMAGE_STORED_BYTES:
+                    break
+            if output.tell() > MAX_MENU_IMAGE_STORED_BYTES:
+                image.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                output = BytesIO()
+                image.save(output, format="WEBP", quality=55, method=6)
+            if output.tell() > MAX_MENU_IMAGE_STORED_BYTES:
+                raise ValueError("Foto tidak dapat dikompres hingga batas 512 KB.")
+            return output.getvalue(), image.width, image.height
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("File bukan gambar yang valid.") from exc
+
+
+def delete_unreferenced_menu_image(db: Session, image_url: str) -> None:
+    match = re.search(r"/api/v1/images/(\d+)$", image_url)
+    if not match:
+        return
+    image_id = int(match.group(1))
+    if db.query(Menu.id).filter(Menu.image_url == image_url).first():
+        return
+    image = db.get(MenuImage, image_id)
+    if image:
+        db.delete(image)
+        db.commit()
 
 
 def normalize_variants(raw_variants: list[MenuVariantInput]) -> list[dict]:
@@ -716,6 +793,21 @@ def public_config(db: Session = Depends(db_session)):
         "payment_mode": settings.payment_mode,
         "assistant_enabled": bool(settings.groq_api_key),
     }
+
+
+@app.get("/api/v1/images/{image_id}", include_in_schema=False)
+def get_menu_image(image_id: int, db: Session = Depends(db_session)):
+    image = db.get(MenuImage, image_id)
+    if image is None:
+        raise HTTPException(404, "Foto menu tidak ditemukan.")
+    return Response(
+        content=image.content,
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @app.get("/api/v1/menus")
@@ -957,6 +1049,125 @@ def update_account_settings(p: AccountSettingsInput, db: Session = Depends(db_se
 
 
 # ----- Admin: Kelola Menu (Tanpa Stok) --------------------------------------
+@app.post("/api/v1/admin/images")
+async def admin_upload_menu_image(
+    file: UploadFile = File(...),
+    db: Session = Depends(db_session),
+    a: Admin = Depends(admin_required),
+):
+    raw = await file.read(MAX_MENU_IMAGE_UPLOAD_BYTES + 1)
+    await file.close()
+    if len(raw) > MAX_MENU_IMAGE_UPLOAD_BYTES:
+        raise HTTPException(413, "Ukuran foto maksimal 4 MB sebelum kompresi.")
+    try:
+        content, width, height = compress_menu_image(raw)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    image = MenuImage(content=content)
+    db.add(image)
+    db.commit()
+    db.refresh(image)
+    return {
+        "id": image.id,
+        "image_url": f"/api/v1/images/{image.id}",
+        "size_bytes": len(content),
+        "width": width,
+        "height": height,
+    }
+
+
+@app.delete("/api/v1/admin/images/{image_id}")
+def admin_delete_menu_image(image_id: int, db: Session = Depends(db_session), a=Depends(admin_required)):
+    image_url = f"/api/v1/images/{image_id}"
+    if db.query(Menu.id).filter(Menu.image_url == image_url).first():
+        raise HTTPException(409, "Foto masih digunakan oleh menu.")
+    image = db.get(MenuImage, image_id)
+    if image is None:
+        return {"message": "Foto sudah tidak ada."}
+    db.delete(image)
+    db.commit()
+    return {"message": "Foto yang belum dipakai berhasil dibersihkan."}
+
+
+@app.get("/api/v1/admin/attendance")
+def admin_attendance(day: Optional[date] = Query(default=None), db: Session = Depends(db_session), a=Depends(admin_required)):
+    selected_day = day or today_wib()
+    employees = db.query(Employee).order_by(Employee.name).all()
+    records = {
+        record.employee_id: record
+        for record in db.query(AttendanceRecord).filter_by(work_date=selected_day).all()
+    }
+    return {
+        "day": selected_day.isoformat(),
+        "employees": [
+            {
+                "id": employee.id,
+                "name": employee.name,
+                "check_in_at": iso(records[employee.id].check_in_at) if employee.id in records else None,
+                "check_out_at": iso(records[employee.id].check_out_at) if employee.id in records else None,
+            }
+            for employee in employees
+        ],
+    }
+
+
+@app.post("/api/v1/admin/attendance/employees")
+def admin_add_employee(p: EmployeeInput, db: Session = Depends(db_session), a=Depends(admin_required)):
+    name = p.name.strip()
+    if len(name) < 2:
+        raise HTTPException(422, "Nama karyawan minimal 2 karakter.")
+    if db.query(Employee.id).filter(func.lower(Employee.name) == name.lower()).first():
+        raise HTTPException(409, "Nama karyawan sudah terdaftar.")
+    employee = Employee(name=name)
+    db.add(employee)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Nama karyawan sudah terdaftar.") from exc
+    db.refresh(employee)
+    return {"id": employee.id, "name": employee.name}
+
+
+@app.post("/api/v1/admin/attendance/employees/{employee_id}/check-in")
+def admin_attendance_check_in(employee_id: int, db: Session = Depends(db_session), a=Depends(admin_required)):
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(404, "Karyawan tidak ditemukan.")
+    record = AttendanceRecord(
+        employee_id=employee.id,
+        work_date=today_wib(),
+        check_in_at=datetime.utcnow(),
+    )
+    db.add(record)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Karyawan sudah check-in hari ini.") from exc
+    return {"message": f"{employee.name} berhasil check-in.", "check_in_at": iso(record.check_in_at)}
+
+
+@app.post("/api/v1/admin/attendance/employees/{employee_id}/check-out")
+def admin_attendance_check_out(employee_id: int, db: Session = Depends(db_session), a=Depends(admin_required)):
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(404, "Karyawan tidak ditemukan.")
+    record = (
+        db.query(AttendanceRecord)
+        .filter_by(employee_id=employee.id, work_date=today_wib())
+        .with_for_update()
+        .first()
+    )
+    if record is None:
+        raise HTTPException(409, "Karyawan belum check-in hari ini.")
+    if record.check_out_at is not None:
+        raise HTTPException(409, "Karyawan sudah check-out hari ini.")
+    record.check_out_at = datetime.utcnow()
+    db.commit()
+    return {"message": f"{employee.name} berhasil check-out.", "check_out_at": iso(record.check_out_at)}
+
+
 @app.get("/api/v1/admin/menus")
 def admin_list_menus(db: Session = Depends(db_session), a=Depends(admin_required)):
     rows = db.query(Menu).order_by(Menu.sort_order, Menu.id).all()
@@ -986,6 +1197,7 @@ def admin_update_menu(mid: int, p: MenuInput, db: Session = Depends(db_session),
     m = db.get(Menu, mid)
     if not m:
         raise HTTPException(404, "Menu tidak ditemukan.")
+    old_image_url = m.image_url or ""
     m.name = p.name.strip()
     m.category = p.category.strip() or "Makanan"
     m.description = p.description.strip()
@@ -996,6 +1208,8 @@ def admin_update_menu(mid: int, p: MenuInput, db: Session = Depends(db_session),
     m.variants = normalize_variants(p.variants)
     db.commit()
     db.refresh(m)
+    if old_image_url and old_image_url != m.image_url:
+        delete_unreferenced_menu_image(db, old_image_url)
     return serialize_menu(m)
 
 
@@ -1017,10 +1231,13 @@ def admin_delete_menu(mid: int, db: Session = Depends(db_session), a=Depends(adm
     m = db.get(Menu, mid)
     if not m:
         raise HTTPException(404, "Menu tidak ditemukan.")
+    old_image_url = m.image_url or ""
     # Lepas referensi menu_id pada order_lines lama (nama & harga sudah tersimpan di order_lines)
     db.query(OrderLine).filter(OrderLine.menu_id == mid).update({OrderLine.menu_id: None}, synchronize_session=False)
     db.delete(m)
     db.commit()
+    if old_image_url:
+        delete_unreferenced_menu_image(db, old_image_url)
     return {"message": f"Menu '{m.name}' berhasil dihapus."}
 
 

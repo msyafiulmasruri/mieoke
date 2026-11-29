@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, Check, Minus, Plus, ShoppingBag } from "lucide-r
 import ShopShell from "@/components/ShopShell";
 import FoodArtwork from "@/components/FoodArtwork";
 import MenuCard from "@/components/MenuCard";
-import { addToCart, api, MenuItem, rupiah } from "@/lib/api";
+import { addToCart, api, imageSrc, MenuItem, rupiah } from "@/lib/api";
 
 export default function MenuDetailPage() {
   const params = useParams<{ id: string }>();
@@ -71,7 +71,7 @@ export default function MenuDetailPage() {
       <main className="container detail-page">
         <div className="detail-breadcrumb"><Link href="/">Beranda</Link><span>/</span><Link href="/menu">Menu</Link><span>/</span><strong>{menu.name}</strong></div>
         <div className="product-detail-layout">
-          <div className="product-detail-visual">{menu.image_url ? <img className="food-photo" src={menu.image_url} alt={menu.name}/> : <FoodArtwork variant={menu.id}/>}<span className="detail-category">{menu.category || "Menu Mie Oke"}</span></div>
+          <div className="product-detail-visual">{menu.image_url ? <img className="food-photo" src={imageSrc(menu.image_url)} alt={menu.name}/> : <FoodArtwork variant={menu.id}/>}<span className="detail-category">{menu.category || "Menu Mie Oke"}</span></div>
           <section className="product-detail-info">
             <span className="section-eyebrow">{menu.category || "MENU MIE OKE"}</span>
             <h1>{menu.name}</h1>

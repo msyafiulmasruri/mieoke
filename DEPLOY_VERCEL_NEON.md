@@ -159,6 +159,8 @@ Tanpa langkah ini browser akan memblokir request (error **CORS**) dan link track
 - [ ] Tandai Selesai → isi ulasan di halaman tracking → cek tab **Ulasan** (sentimen Positif/Negatif).
 - [ ] Coba **Chatbot** (`/chat`).
 - [ ] Tab **Kelola Menu** → tambah menu baru → muncul di halaman pelanggan.
+- [ ] Tab **Kelola Menu** → unggah foto JPG/PNG/WebP (maks. 4 MB); backend mengubahnya ke WebP maksimal 512 KB dan menyimpannya di Neon.
+- [ ] Tab **Absensi** → tambahkan karyawan, catat **Check-in** lalu **Check-out**, dan pilih tanggal untuk melihat riwayat.
 
 ---
 

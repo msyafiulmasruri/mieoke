@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   LayoutDashboard, ClipboardList, Utensils, ChartColumn, MessageSquare,
   History, LogOut, RefreshCw, Plus, Search, X, Pencil, Eye, EyeOff,
   Trash2, MapPin, Phone, Clock3, Check, ChevronRight, Navigation,
-  Radio, Square, ExternalLink, CalendarDays, PackageCheck, Settings
+  Radio, Square, ExternalLink, CalendarDays, PackageCheck, Settings,
+  UserCheck, UserPlus
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
@@ -16,12 +17,12 @@ import {
 import AdminSettings from "@/components/AdminSettings";
 import LiveTrackingMap from "@/components/LiveTrackingMap";
 import {
-  api, clearAdminToken, formatDateShort, formatDateTimeWIB, formatTimeWIB,
+  api, clearAdminToken, formatDateShort, formatDateTimeWIB, formatTimeWIB, imageSrc,
   MenuItem, MenuVariant, OrderAdmin, paymentLabel, rupiah, STATUS_META,
   token, waDeliveryTemplate, waReviewTemplate
 } from "@/lib/api";
 
-type Tab = "ringkasan" | "pesanan" | "menu" | "penjualan" | "ulasan" | "riwayat" | "pengaturan";
+type Tab = "ringkasan" | "pesanan" | "menu" | "penjualan" | "ulasan" | "riwayat" | "absensi" | "pengaturan";
 type Summary = {
   orders_today:number; completed_today:number; status_counts:Record<string,number>;
   items_sold_today:number; top_menus_today:{menu:string;quantity:number;variants:any[]}[];
@@ -31,6 +32,8 @@ type Summary = {
 type Sales = {start:string|null;end:string|null;items:{menu:string;quantity:number;variants:{variant:string;quantity:number}[]}[];total_items:number;total_orders:number;daily:{date:string;quantity:number}[]};
 type Reviews = {total:number;page:number;page_size:number;items:{id:number;order_number:string;customer:string;items:string[];text:string;sentiment:string;created_at:string|null}[]};
 type History = {total:number;page:number;page_size:number;items:OrderAdmin[]};
+type AttendanceEmployee = {id:number;name:string;check_in_at:string|null;check_out_at:string|null};
+type AttendanceData = {day:string;employees:AttendanceEmployee[]};
 
 const nav: {id:Tab;label:string;icon:any}[] = [
   {id:"ringkasan",label:"Ringkasan",icon:LayoutDashboard},
@@ -39,6 +42,7 @@ const nav: {id:Tab;label:string;icon:any}[] = [
   {id:"penjualan",label:"Penjualan",icon:ChartColumn},
   {id:"ulasan",label:"Ulasan",icon:MessageSquare},
   {id:"riwayat",label:"Riwayat",icon:History},
+  {id:"absensi",label:"Absensi",icon:UserCheck},
   {id:"pengaturan",label:"Pengaturan",icon:Settings},
 ];
 const statusNames:Record<string,string> = {
@@ -81,11 +85,19 @@ export default function AdminDashboardPage() {
   const [menuPrice,setMenuPrice] = useState("15000");
   const [menuDesc,setMenuDesc] = useState("");
   const [menuImage,setMenuImage] = useState("");
+  const [menuFile,setMenuFile] = useState<File|null>(null);
+  const [menuFilePreview,setMenuFilePreview] = useState("");
   const [menuVariants,setMenuVariants] = useState<MenuVariant[]>([{name:"Original",additional_price:0}]);
   const [menuAvailable,setMenuAvailable] = useState(true);
   const [menuSort,setMenuSort] = useState("1");
   const [menuBusy,setMenuBusy] = useState(false);
   const [menuFilter,setMenuFilter] = useState("Semua");
+  const [attendance,setAttendance] = useState<AttendanceData|null>(null);
+  const [attendanceDay,setAttendanceDay] = useState(today());
+  const [employeeName,setEmployeeName] = useState("");
+  const [attendanceLoading,setAttendanceLoading] = useState(false);
+  const [attendanceBusy,setAttendanceBusy] = useState<number|null>(null);
+  const [employeeBusy,setEmployeeBusy] = useState(false);
   const [busyId,setBusyId] = useState<number|null>(null);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -95,6 +107,13 @@ export default function AdminDashboardPage() {
   const watchRef = useRef<number|null>(null);
   const heartbeatRef = useRef<ReturnType<typeof setInterval>|null>(null);
   const lastGpsRef = useRef(0);
+
+  useEffect(()=>{
+    if(!menuFile){setMenuFilePreview("");return;}
+    const preview=URL.createObjectURL(menuFile);
+    setMenuFilePreview(preview);
+    return ()=>URL.revokeObjectURL(preview);
+  },[menuFile]);
 
   async function loadMain() {
     try {
@@ -147,6 +166,14 @@ export default function AdminDashboardPage() {
       setHistory(await api<History>(`/admin/orders?${q.toString()}`));
     } catch(e:any){setError(e.message||"Riwayat gagal dimuat.");}
   }
+  async function loadAttendance() {
+    setAttendanceLoading(true);
+    try {
+      setAttendance(await api<AttendanceData>(`/admin/attendance?day=${attendanceDay}`));
+    } catch(e:any) {
+      setError(e.message||"Data absensi gagal dimuat.");
+    } finally { setAttendanceLoading(false); }
+  }
 
   useEffect(()=>{
     if(!token()){router.replace("/admin/login");return;}
@@ -157,6 +184,7 @@ export default function AdminDashboardPage() {
   useEffect(()=>{if(token())loadSales();},[salesRange,salesStart,salesEnd]);
   useEffect(()=>{if(token())loadReviewData();},[reviewFilter,reviewStart,reviewEnd,reviewPage]);
   useEffect(()=>{if(token())loadHistory();},[historyStatus,historyStart,historyEnd,historyPage]);
+  useEffect(()=>{if(token())loadAttendance();},[attendanceDay]);
 
   function stopGps(message="Berbagi lokasi dihentikan.") {
     if(watchRef.current!==null && typeof navigator!=="undefined" && navigator.geolocation){navigator.geolocation.clearWatch(watchRef.current);watchRef.current=null;}
@@ -195,24 +223,70 @@ export default function AdminDashboardPage() {
     finally{setBusyId(null);}
   }
 
+  function closeMenuModal() {
+    setMenuModal(false);setMenuFile(null);
+  }
+
   function newMenu() {
-    setEditing(null);setMenuName("");setMenuCategory("Mie");setMenuPrice("15000");setMenuDesc("");setMenuImage("");
+    setEditing(null);setMenuName("");setMenuCategory("Mie");setMenuPrice("15000");setMenuDesc("");setMenuImage("");setMenuFile(null);
     setMenuVariants([{name:"Original",additional_price:0},{name:"Pedas",additional_price:0}]);
     setMenuAvailable(true);setMenuSort(String((menus.length+1)*5));setMenuModal(true);
   }
   function editMenu(m:MenuItem) {
     setEditing(m.id);setMenuName(m.name);setMenuCategory(m.category||"Mie");setMenuPrice(String(m.price));
-    setMenuDesc(m.description||"");setMenuImage(m.image_url||"");setMenuAvailable(m.available!==false);
+    setMenuDesc(m.description||"");setMenuImage(m.image_url||"");setMenuFile(null);setMenuAvailable(m.available!==false);
     setMenuSort(String(m.sort_order||1));setMenuVariants(m.variants||[]);setMenuModal(true);
+  }
+  function chooseMenuImage(e:ChangeEvent<HTMLInputElement>) {
+    const file=e.target.files?.[0];
+    e.target.value="";
+    if(!file)return;
+    if(!["image/jpeg","image/png","image/webp"].includes(file.type)){
+      setMenuFile(null);setError("Pilih foto berformat JPG, PNG, atau WebP.");return;
+    }
+    if(file.size>4*1024*1024){
+      setMenuFile(null);setError("Ukuran foto maksimal 4 MB sebelum kompresi.");return;
+    }
+    setError("");setMenuImage("");setMenuFile(file);
   }
   async function saveMenu(e:FormEvent) {
     e.preventDefault();setMenuBusy(true);setError("");
-    const payload={name:menuName.trim(),category:menuCategory,price:Number(menuPrice),description:menuDesc.trim(),image_url:menuImage.trim(),available:menuAvailable,sort_order:Number(menuSort)||1,variants:menuVariants.filter(v=>v.name.trim()).map(v=>({name:v.name.trim(),additional_price:Number(v.additional_price)||0}))};
+    let uploadedImageId:number|null=null;
     try {
+      let imageUrl=menuImage.trim();
+      if(menuFile){
+        const formData=new FormData();formData.append("file",menuFile);
+        const uploaded=await api<{id:number;image_url:string}>("/admin/images",{method:"POST",body:formData});
+        uploadedImageId=uploaded.id;imageUrl=uploaded.image_url;
+      }
+      const payload={name:menuName.trim(),category:menuCategory,price:Number(menuPrice),description:menuDesc.trim(),image_url:imageUrl,available:menuAvailable,sort_order:Number(menuSort)||1,variants:menuVariants.filter(v=>v.name.trim()).map(v=>({name:v.name.trim(),additional_price:Number(v.additional_price)||0}))};
       await api(editing?`/admin/menus/${editing}`:"/admin/menus",{method:editing?"PUT":"POST",body:JSON.stringify(payload)});
-      setMenuModal(false);await loadMain();setNotice("Menu berhasil disimpan.");
-    } catch(e:any){setError(e.message||"Menu gagal disimpan.");}
+      setMenuModal(false);setMenuFile(null);await loadMain();setNotice("Menu berhasil disimpan.");
+    } catch(e:any){
+      const message=e.message||"Menu gagal disimpan.";
+      if(uploadedImageId!==null){
+        try{await api(`/admin/images/${uploadedImageId}`,{method:"DELETE"});}
+        catch(cleanupError:any){setError(`${message} Foto sementara belum berhasil dibersihkan: ${cleanupError.message||"periksa penyimpanan foto."}`);return;}
+      }
+      setError(message);
+    }
     finally{setMenuBusy(false);}
+  }
+  async function addEmployee(e:FormEvent) {
+    e.preventDefault();setEmployeeBusy(true);setError("");
+    try{
+      await api("/admin/attendance/employees",{method:"POST",body:JSON.stringify({name:employeeName.trim()})});
+      setEmployeeName("");await loadAttendance();setNotice("Karyawan berhasil ditambahkan.");
+    }catch(e:any){setError(e.message||"Karyawan gagal ditambahkan.");}
+    finally{setEmployeeBusy(false);}
+  }
+  async function markAttendance(employee:AttendanceEmployee,action:"check-in"|"check-out") {
+    setAttendanceBusy(employee.id);setError("");
+    try{
+      await api(`/admin/attendance/employees/${employee.id}/${action}`,{method:"POST"});
+      await loadAttendance();setNotice(`${employee.name} berhasil ${action==="check-in"?"check-in":"check-out"}.`);
+    }catch(e:any){setError(e.message||"Absensi gagal disimpan.");}
+    finally{setAttendanceBusy(null);}
   }
   async function toggleMenu(m:MenuItem) {
     try{await api(`/admin/menus/${m.id}/availability`,{method:"PATCH",body:JSON.stringify({available:m.available===false})});await loadMain();}
@@ -232,6 +306,9 @@ export default function AdminDashboardPage() {
   const topMenus=summary?.top_menus_today||[];
   const filteredMenus=menus.filter(m=>menuFilter==="Semua"||m.category===menuFilter);
   const categories=["Semua",...Array.from(new Set(menus.map(m=>m.category||"Mie")))];
+  const attendanceEmployees=attendance?.employees||[];
+  const attendanceCheckedIn=attendanceEmployees.filter(employee=>employee.check_in_at).length;
+  const attendanceCheckedOut=attendanceEmployees.filter(employee=>employee.check_out_at).length;
 
   function orderCard(o:OrderAdmin) {
     return <article className="ops-order" key={o.id}>
@@ -311,7 +388,7 @@ export default function AdminDashboardPage() {
         {tab==="menu"&&<div className="ops-content">
           <div className="ops-page-intro"><div><h2>Daftar menu</h2><p>{menus.length} menu · {menus.filter(m=>m.available!==false).length} tersedia</p></div><button className="ops-btn ops-btn-primary" onClick={newMenu}><Plus size={16}/> Tambah menu</button></div>
           <div className="ops-filter-row">{categories.map(c=><button key={c} className={menuFilter===c?"selected":""} onClick={()=>setMenuFilter(c)}>{c}</button>)}</div>
-          <div className="ops-menu-grid">{filteredMenus.map(m=><article className="ops-menu-card" key={m.id}><div className="ops-menu-image">{m.image_url?<img src={m.image_url} alt={m.name}/>:<span>🍜</span>}<span className={`ops-availability ${m.available===false?"off":""}`}>{m.available===false?"Tidak tersedia":"Tersedia"}</span></div><div className="ops-menu-info"><small>{m.category||"Menu"}</small><h3>{m.name}</h3><p>{m.description||" "}</p><b>{rupiah(m.price)}</b><div className="ops-variants">{(m.variants||[]).map(v=><span key={v.name}>{v.name}{v.additional_price?` +${rupiah(v.additional_price)}`:""}</span>)}</div><div className="ops-menu-actions"><button onClick={()=>editMenu(m)}><Pencil size={14}/> Edit</button><button onClick={()=>toggleMenu(m)}>{m.available===false?<Eye size={14}/>:<EyeOff size={14}/>} {m.available===false?"Tampilkan":"Sembunyikan"}</button><button className="remove" onClick={()=>deleteMenu(m)}><Trash2 size={14}/></button></div></div></article>)}</div>
+          <div className="ops-menu-grid">{filteredMenus.map(m=><article className="ops-menu-card" key={m.id}><div className="ops-menu-image">{m.image_url?<img src={imageSrc(m.image_url)} alt={m.name}/>:<span>🍜</span>}<span className={`ops-availability ${m.available===false?"off":""}`}>{m.available===false?"Tidak tersedia":"Tersedia"}</span></div><div className="ops-menu-info"><small>{m.category||"Menu"}</small><h3>{m.name}</h3><p>{m.description||" "}</p><b>{rupiah(m.price)}</b><div className="ops-variants">{(m.variants||[]).map(v=><span key={v.name}>{v.name}{v.additional_price?` +${rupiah(v.additional_price)}`:""}</span>)}</div><div className="ops-menu-actions"><button onClick={()=>editMenu(m)}><Pencil size={14}/> Edit</button><button onClick={()=>toggleMenu(m)}>{m.available===false?<Eye size={14}/>:<EyeOff size={14}/>} {m.available===false?"Tampilkan":"Sembunyikan"}</button><button className="remove" onClick={()=>deleteMenu(m)}><Trash2 size={14}/></button></div></div></article>)}</div>
         </div>}
 
         {tab==="penjualan"&&<div className="ops-content">
@@ -328,6 +405,42 @@ export default function AdminDashboardPage() {
           <div className="ops-stats compact"><div className="ops-stat"><span>Semua ulasan</span><b>{distribution?.total||0}</b></div><div className="ops-stat"><span>Positif</span><b className="positive">{distribution?.positif||0}</b></div><div className="ops-stat"><span>Negatif</span><b className="negative">{distribution?.negatif||0}</b></div></div>
           <section className="ops-panel"><div className="ops-panel-head"><div><h3>Daftar ulasan</h3><p>{reviews?.total||0} ulasan</p></div></div><div className="ops-review-list">{(reviews?.items||[]).map(r=><article key={r.id}><div className="ops-review-top"><b>{r.customer}</b><span className={`ops-sentiment-tag ${r.sentiment}`}>{r.sentiment==="positif"?"Positif":"Negatif"}</span></div><p>“{r.text}”</p><div className="ops-review-foot"><span>{r.order_number}</span><time>{formatDateTimeWIB(r.created_at)}</time></div></article>)}{(!reviews?.items.length)&&<div className="ops-empty">Belum ada ulasan.</div>}</div>
             <div className="ops-pagination"><button disabled={reviewPage<=1} onClick={()=>setReviewPage(p=>p-1)}>Sebelumnya</button><span>Halaman {reviewPage}</span><button disabled={!reviews||reviews.items.length<15} onClick={()=>setReviewPage(p=>p+1)}>Berikutnya</button></div>
+          </section>
+        </div>}
+
+        {tab==="absensi"&&<div className="ops-content">
+          <div className="ops-page-intro">
+            <div><h2>Absensi karyawan</h2><p>Catat waktu masuk dan pulang karyawan.</p></div>
+            <label className="ops-attendance-date">Tanggal <input type="date" value={attendanceDay} onChange={e=>setAttendanceDay(e.target.value)}/></label>
+          </div>
+          <div className="ops-overview-grid ops-attendance-top">
+            <section className="ops-panel">
+              <div className="ops-panel-head"><div><h3>Daftar karyawan</h3><p>Tambahkan karyawan yang akan dicatat absensinya.</p></div></div>
+              <form className="ops-attendance-add" onSubmit={addEmployee}>
+                <input className="input" minLength={2} maxLength={120} required value={employeeName} onChange={e=>setEmployeeName(e.target.value)} placeholder="Nama karyawan"/>
+                <button className="ops-btn ops-btn-primary" disabled={employeeBusy}><UserPlus size={15}/>{employeeBusy?"Menambahkan...":"Tambah"}</button>
+              </form>
+            </section>
+            <div className="ops-stats compact ops-attendance-stats">
+              <div className="ops-stat"><span>Karyawan</span><b>{attendanceEmployees.length}</b><small>Terdaftar</small></div>
+              <div className="ops-stat"><span>Sudah masuk</span><b>{attendanceCheckedIn}</b><small>Check-in</small></div>
+              <div className="ops-stat"><span>Sudah pulang</span><b>{attendanceCheckedOut}</b><small>Check-out</small></div>
+            </div>
+          </div>
+          <section className="ops-panel ops-attendance-panel">
+            <div className="ops-panel-head"><div><h3>Kehadiran {attendanceDay===today()?"hari ini":formatDateShort(attendanceDay)}</h3><p>{attendanceDay===today()?"Tombol check-in dan check-out hanya aktif untuk hari ini.":"Riwayat absensi untuk tanggal yang dipilih."}</p></div><button className="ops-btn ops-btn-light" onClick={loadAttendance}><RefreshCw size={15}/> Perbarui</button></div>
+            {attendanceLoading?<div className="ops-empty">Memuat absensi...</div>:attendanceEmployees.length===0?<div className="ops-empty">Belum ada karyawan terdaftar.</div>:<div className="ops-attendance-list">
+              {attendanceEmployees.map(employee=>{
+                const checkedIn=!!employee.check_in_at;
+                const checkedOut=!!employee.check_out_at;
+                return <article className="ops-attendance-row" key={employee.id}>
+                  <div className="ops-attendance-person"><b>{employee.name}</b><small>{checkedIn?`Masuk ${formatTimeWIB(employee.check_in_at)}`:"Belum check-in"}{checkedOut?` · Pulang ${formatTimeWIB(employee.check_out_at)}`:""}</small></div>
+                  <span className={`ops-attendance-status ${checkedOut?"done":checkedIn?"working":"absent"}`}>{checkedOut?"Sudah pulang":checkedIn?"Sedang bekerja":"Belum hadir"}</span>
+                  {attendanceDay===today()&&!checkedIn&&<button className="ops-btn ops-btn-primary" disabled={attendanceBusy===employee.id} onClick={()=>markAttendance(employee,"check-in")}><UserCheck size={15}/>{attendanceBusy===employee.id?"Menyimpan...":"Check-in"}</button>}
+                  {attendanceDay===today()&&checkedIn&&!checkedOut&&<button className="ops-btn ops-btn-light" disabled={attendanceBusy===employee.id} onClick={()=>markAttendance(employee,"check-out")}><Clock3 size={15}/>{attendanceBusy===employee.id?"Menyimpan...":"Check-out"}</button>}
+                </article>;
+              })}
+            </div>}
           </section>
         </div>}
 
@@ -362,18 +475,20 @@ export default function AdminDashboardPage() {
       </aside>
     </div>}
 
-    {menuModal&&<div className="ops-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setMenuModal(false);}}><form className="ops-modal" onSubmit={saveMenu}>
-      <div className="ops-drawer-head"><div><small>MENU MIE OKE</small><h2>{editing?"Edit menu":"Tambah menu"}</h2></div><button type="button" className="ops-icon-btn" onClick={()=>setMenuModal(false)}><X size={18}/></button></div>
+    {menuModal&&<div className="ops-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeMenuModal();}}><form className="ops-modal" onSubmit={saveMenu}>
+      <div className="ops-drawer-head"><div><small>MENU MIE OKE</small><h2>{editing?"Edit menu":"Tambah menu"}</h2></div><button type="button" className="ops-icon-btn" onClick={closeMenuModal}><X size={18}/></button></div>
       <div className="ops-modal-body">
         <label>Nama menu<input required value={menuName} onChange={e=>setMenuName(e.target.value)} placeholder="Contoh: Mie Oke Original"/></label>
         <div className="ops-form-grid"><label>Kategori<select value={menuCategory} onChange={e=>setMenuCategory(e.target.value)}>{["Mie","Minuman","Tambahan","Paket","Lainnya"].map(x=><option key={x}>{x}</option>)}</select></label><label>Harga dasar<input required type="number" min="500" value={menuPrice} onChange={e=>setMenuPrice(e.target.value)}/></label></div>
         <label>Deskripsi<input value={menuDesc} onChange={e=>setMenuDesc(e.target.value)} placeholder="Deskripsi singkat menu"/></label>
-        <label>URL foto menu<input value={menuImage} onChange={e=>setMenuImage(e.target.value)} placeholder="https://..."/></label>
+        <label>URL foto menu (opsional)<input value={menuImage} onChange={e=>{setMenuImage(e.target.value);setMenuFile(null);}} placeholder="https://..."/></label>
+        <label className="ops-image-upload">Atau unggah foto<input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseMenuImage}/><small>Maksimal 4 MB. Foto otomatis diubah ke WebP dan dikompres hingga maksimal 512 KB.</small></label>
+        {(menuFilePreview||menuImage)&&<div className="ops-image-preview"><img src={menuFilePreview||imageSrc(menuImage)} alt="Pratinjau foto menu"/><button type="button" className="ops-text-btn" onClick={()=>{setMenuFile(null);setMenuImage("");}}>Hapus foto</button></div>}
         <div className="ops-modal-subhead"><b>Varian</b><button type="button" className="ops-text-btn" onClick={()=>setMenuVariants(v=>[...v,{name:"",additional_price:0}])}><Plus size={14}/> Tambah varian</button></div>
         {menuVariants.map((v,i)=><div className="ops-form-grid variant" key={i}><input value={v.name} onChange={e=>setMenuVariants(old=>old.map((x,j)=>i===j?{...x,name:e.target.value}:x))} placeholder="Nama varian"/><input type="number" min="0" value={v.additional_price} onChange={e=>setMenuVariants(old=>old.map((x,j)=>i===j?{...x,additional_price:Number(e.target.value)}:x))} placeholder="Tambahan harga"/><button type="button" onClick={()=>setMenuVariants(old=>old.filter((_,j)=>i!==j))}>Hapus</button></div>)}
         <label className="ops-check"><input type="checkbox" checked={menuAvailable} onChange={e=>setMenuAvailable(e.target.checked)}/> Tampilkan menu di katalog</label>
       </div>
-      <div className="ops-modal-foot"><button type="button" className="ops-btn ops-btn-light" onClick={()=>setMenuModal(false)}>Batal</button><button className="ops-btn ops-btn-primary" disabled={menuBusy}>{menuBusy?"Menyimpan...":"Simpan menu"}</button></div>
+      <div className="ops-modal-foot"><button type="button" className="ops-btn ops-btn-light" onClick={closeMenuModal}>Batal</button><button className="ops-btn ops-btn-primary" disabled={menuBusy}>{menuBusy?"Menyimpan...":"Simpan menu"}</button></div>
     </form></div>}
   </div>;
 }

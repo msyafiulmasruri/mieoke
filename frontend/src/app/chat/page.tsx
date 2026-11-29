@@ -6,7 +6,7 @@ import { ArrowLeft, Send, Sparkles, Utensils, X, ArrowUpRight } from "lucide-rea
 import AssistantText from "@/components/AssistantText";
 import ShopShell from "@/components/ShopShell";
 import FoodArtwork from "@/components/FoodArtwork";
-import { api, MenuItem, rupiah } from "@/lib/api";
+import { api, imageSrc, MenuItem, rupiah } from "@/lib/api";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -131,7 +131,7 @@ export default function ChatPage() {
             {menuLoading ? <div className="chat-menu-state">Memuat menu...</div> : menuError ? <div className="chat-menu-state error">{menuError}</div> : menus.length===0 ? <div className="chat-menu-state">Menu belum tersedia.</div> : (
               <div className="chat-menu-grid">
                 {menus.map((m,i)=><article className="chat-menu-card" key={m.id}>
-                  <div className="chat-menu-photo">{m.image_url?<img src={m.image_url} alt={m.name}/>:<FoodArtwork variant={i}/>}</div>
+                  <div className="chat-menu-photo">{m.image_url?<img src={imageSrc(m.image_url)} alt={m.name}/>:<FoodArtwork variant={i}/>}</div>
                   <div className="chat-menu-copy"><small>{m.category||"Menu"}</small><h3>{m.name}</h3><p>{m.description||"Pilih varian sesuai selera."}</p><b>{rupiah(m.price)}</b>
                     <Link href={`/menu/${m.id}`} className="btn btn-primary btn-sm" onClick={()=>setMenuOpen(false)}>Pilih menu <ArrowUpRight size={14}/></Link>
                   </div>

@@ -1,4 +1,5 @@
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+const API_ORIGIN = BASE.replace(/\/api\/v1\/?$/, "").replace(/\/$/, "");
 
 export interface MenuVariant {
   name: string;
@@ -119,9 +120,16 @@ export function clearAdminToken() {
   localStorage.removeItem(ADMIN_TOKEN_KEY);
 }
 
+export function imageSrc(value?: string | null): string {
+  if (!value) return "";
+  if (/^(https?:|data:|blob:|\/\/)/i.test(value)) return value;
+  return `${API_ORIGIN}${value.startsWith("/") ? value : `/${value}`}`;
+}
+
 export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const h = new Headers(init.headers || {});
-  if (init.body && !h.has("Content-Type")) h.set("Content-Type", "application/json");
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (init.body && !isFormData && !h.has("Content-Type")) h.set("Content-Type", "application/json");
   const t = token();
   if (t && !h.has("Authorization")) h.set("Authorization", `Bearer ${t}`);
   const r = await fetch(BASE + path, { ...init, headers: h, cache: "no-store" });

@@ -899,6 +899,32 @@ p { margin: 0; }
 @media(max-width:900px){.ops-settings-grid{grid-template-columns:1fr}}
 @media(max-width:760px){.ops-settings-logout{display:inline-flex}.ops-sidebar .ops-nav-item{font-size:clamp(7px,2.15vw,10px)}.ops-sidebar .ops-nav-item svg{width:17px;height:17px}}
 
+.ops-image-upload input{height:auto!important;padding:8px!important;font-size:12px!important}
+.ops-image-upload small{font-size:10px;font-weight:400;color:var(--ink-2);line-height:1.5}
+.ops-image-preview{display:flex;align-items:center;gap:12px}
+.ops-image-preview img{width:120px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.ops-attendance-date{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2)}
+.ops-attendance-date input{height:38px;border:1px solid #e5e0d7;border-radius:7px;background:#fff;padding:0 10px;font:inherit;color:var(--ink)}
+.ops-attendance-top{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin-bottom:18px}
+.ops-attendance-add{display:flex;gap:9px}
+.ops-attendance-add .input{min-width:0;flex:1}
+.ops-attendance-stats{align-self:stretch}
+.ops-attendance-panel .ops-panel-head{align-items:center}
+.ops-attendance-list{display:grid}
+.ops-attendance-row{display:flex;align-items:center;gap:14px;padding:13px 0;border-top:1px solid #f0ede7}
+.ops-attendance-person{display:grid;gap:4px;flex:1;min-width:0}
+.ops-attendance-person b{font-size:13px}.ops-attendance-person small{font-size:11px;color:var(--ink-2)}
+.ops-attendance-status{padding:6px 9px;border-radius:20px;font-size:10px;white-space:nowrap}
+.ops-attendance-status.done{background:#e7f3e8;color:#2f7545}
+.ops-attendance-status.working{background:var(--yolk-50);color:#8c6b31}
+.ops-attendance-status.absent{background:#f4eee2;color:#8b8378}
+.ops-attendance-row .ops-btn{min-width:112px}
+@media(max-width:760px){
+ .ops-attendance-top{grid-template-columns:1fr}.ops-attendance-date{width:100%}.ops-attendance-date input{flex:1}
+ .ops-attendance-row{flex-wrap:wrap;gap:8px}.ops-attendance-person{flex-basis:calc(100% - 130px)}
+ .ops-attendance-row .ops-btn{margin-left:auto}.ops-attendance-status{margin-left:auto}
+}
+
 /* Asisten AI: ukuran teks, viewport dinamis dan area scroll yang independen. */
 .chat-page{width:100%;max-width:1120px;padding:24px clamp(14px,3vw,28px) 28px;display:flex;flex-direction:column;min-width:0}
 .chat-page-head{align-items:center;gap:14px;margin-bottom:18px}.chat-page-head h1{font-size:clamp(23px,3vw,32px)}
