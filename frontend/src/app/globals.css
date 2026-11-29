@@ -798,7 +798,11 @@ p { margin: 0; }
 .ops-alert,.ops-notice{margin:16px clamp(18px,4vw,48px) 0;padding:11px 14px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;font-size:11px}
 .ops-alert{background:#f9e8e4;color:#9d3526}.ops-notice{background:#eaf4e9;color:#316c42}
 .ops-alert button,.ops-notice button{border:0;background:transparent;color:inherit;cursor:pointer}
-.ops-loading{padding:60px;text-align:center;color:#8b8378;font-size:12px}
+.ops-loading{padding:60px;text-align:center;color:#8b8378;font-size:12px;display:flex;justify-content:center;align-items:center;gap:9px}
+.ops-inline-loading{display:flex;align-items:center;gap:8px;padding:8px 0;color:#8b8378;font-size:11px}
+.ops-icon-spin{animation:ops-icon-spin 1s linear infinite;flex:none}
+@keyframes ops-icon-spin{to{transform:rotate(360deg)}}
+.ops-icon-btn:disabled,.ops-menu-actions button:disabled{opacity:.55;cursor:wait}
 .ops-overlay{position:fixed;inset:0;background:rgba(24,22,19,.42);z-index:80;display:flex;justify-content:flex-end}
 .ops-drawer{width:min(490px,100%);height:100%;background:#faf9f6;display:flex;flex-direction:column;box-shadow:-15px 0 40px #00000016}
 .ops-drawer-head{padding:19px 22px;background:#fff;border-bottom:1px solid #e9e4db;display:flex;justify-content:space-between;align-items:center}

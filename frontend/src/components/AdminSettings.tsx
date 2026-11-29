@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Phone, Lock, Save, Eye, EyeOff, RefreshCw } from "lucide-react";
+import { Phone, Lock, Save, Eye, EyeOff, RefreshCw, LoaderCircle } from "lucide-react";
 import { api, clearAdminToken } from "@/lib/api";
 
 type SettingsData = { email: string; whatsapp_number: string };
@@ -61,7 +61,7 @@ export default function AdminSettings({ onAccountChanged }: { onAccountChanged: 
     finally { setBusy(null); }
   }
   if (!data) return <div className="ops-content"><section className="ops-panel">
-    {busy === "load" ? <p>Memuat pengaturan...</p> : <><p role="alert">{loadError}</p><button className="ops-btn ops-btn-light" onClick={load}><RefreshCw size={15}/> Coba lagi</button></>}
+    {busy === "load" ? <p className="ops-inline-loading" role="status"><LoaderCircle className="ops-icon-spin" size={16}/> Memuat pengaturan...</p> : <><p role="alert">{loadError}</p><button className="ops-btn ops-btn-light" onClick={load}><RefreshCw size={15}/> Coba lagi</button></>}
   </section></div>;
   return <div className="ops-content ops-settings">
     <div className="ops-page-intro"><div><h2>Pengaturan toko dan akun</h2><p>Kelola kontak Mie Oke dan akses dashboard dari satu tempat.</p></div></div>
@@ -72,7 +72,7 @@ export default function AdminSettings({ onAccountChanged }: { onAccountChanged: 
           <div className="field"><label htmlFor="business-whatsapp">Nomor WhatsApp</label><input className="input" id="business-whatsapp" type="tel" autoComplete="tel" maxLength={40} value={number} onChange={e=>{setNumber(e.target.value);setNotice("");}} placeholder="08xxxxxxxxxx atau +628xxxxxxxxxx"/><p className="ops-settings-help">Nomor ini digunakan pada halaman tracking dan informasi kontak asisten AI. Kosongkan untuk menonaktifkan kontak WhatsApp pelanggan.</p></div>
           {storeError && <p className="ops-settings-error" role="alert">{storeError}</p>}
           {notice && <p className="ops-settings-success" role="status">{notice}</p>}
-          <button className="ops-btn ops-btn-primary" type="submit" disabled={!!busy || number.trim() === data.whatsapp_number}><Save size={16}/>{busy === "store" ? "Menyimpan..." : "Simpan nomor WhatsApp"}</button>
+          <button className="ops-btn ops-btn-primary" type="submit" disabled={!!busy || number.trim() === data.whatsapp_number} aria-busy={busy==="store"}>{busy==="store"?<LoaderCircle className="ops-icon-spin" size={16}/>:<Save size={16} />}{busy === "store" ? "Menyimpan..." : "Simpan nomor WhatsApp"}</button>
         </form>
       </section>
       <section className="ops-panel ops-settings-panel">
@@ -85,7 +85,7 @@ export default function AdminSettings({ onAccountChanged }: { onAccountChanged: 
           <button type="button" className="ops-text-btn ops-show-password" onClick={()=>setShow(v=>!v)}>{show ? <EyeOff size={17}/> : <Eye size={17}/>} {show ? "Sembunyikan password" : "Tampilkan password"}</button>
           <p className="ops-settings-help">Demi keamanan, semua sesi lama berakhir setelah kredensial diubah. Masuk kembali menggunakan email dan password terbaru.</p>
           {accountError && <p className="ops-settings-error" role="alert">{accountError}</p>}
-          <button className="ops-btn ops-btn-primary" type="submit" disabled={!!busy}><Save size={16}/>{busy === "account" ? "Menyimpan..." : "Perbarui akun"}</button>
+          <button className="ops-btn ops-btn-primary" type="submit" disabled={!!busy} aria-busy={busy==="account"}>{busy==="account"?<LoaderCircle className="ops-icon-spin" size={16}/>:<Save size={16} />}{busy === "account" ? "Menyimpan..." : "Perbarui akun"}</button>
         </form>
       </section>
     </div>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Lock } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Lock } from "lucide-react";
 import { api, setAdminToken, token } from "@/lib/api";
 
 export default function AdminLoginPage() {
@@ -57,8 +57,7 @@ export default function AdminLoginPage() {
           </span>
           <h2>Kelola pesanan, pengantaran, & analisis sentimen dalam satu layar.</h2>
           <p style={{ color: "#c9c0b2", maxWidth: "46ch" }}>
-            Konfirmasi pesanan masuk, kirim template WhatsApp ke pelanggan dengan sekali klik, pantau kuantitas menu
-            terjual, dan evaluasi kepuasan pelanggan melalui klasifikasi sentimen Machine Learning (SVM).
+            Kelola pesanan dan pengantaran, pantau menu yang laris, serta lihat ulasan pelanggan dengan mudah.
           </p>
         </div>
 
@@ -111,8 +110,8 @@ export default function AdminLoginPage() {
             />
           </div>
 
-          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
-            <Lock size={16} />
+          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} aria-busy={busy}>
+            {busy?<LoaderCircle className="ops-icon-spin" size={16}/>:<Lock size={16}/>}
             <span>{busy ? "Memverifikasi..." : "Masuk ke Dashboard"}</span>
           </button>
         </form>

@@ -8,7 +8,7 @@ import {
   History, LogOut, RefreshCw, Plus, Search, X, Pencil, Eye, EyeOff,
   Trash2, MapPin, Phone, Clock3, Check, ChevronRight, Navigation,
   Radio, Square, ExternalLink, CalendarDays, PackageCheck, Settings,
-  UserCheck, UserPlus
+  UserCheck, UserPlus, LoaderCircle
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
@@ -62,16 +62,19 @@ export default function AdminDashboardPage() {
   const [active,setActive] = useState<OrderAdmin[]>([]);
   const [selected,setSelected] = useState<OrderAdmin|null>(null);
   const [sales,setSales] = useState<Sales|null>(null);
+  const [salesLoading,setSalesLoading] = useState(false);
   const [salesRange,setSalesRange] = useState("today");
   const [salesStart,setSalesStart] = useState(today());
   const [salesEnd,setSalesEnd] = useState(today());
   const [reviews,setReviews] = useState<Reviews|null>(null);
+  const [reviewsLoading,setReviewsLoading] = useState(false);
   const [distribution,setDistribution] = useState<any>(null);
   const [reviewFilter,setReviewFilter] = useState("");
   const [reviewStart,setReviewStart] = useState("");
   const [reviewEnd,setReviewEnd] = useState("");
   const [reviewPage,setReviewPage] = useState(1);
   const [history,setHistory] = useState<History|null>(null);
+  const [historyLoading,setHistoryLoading] = useState(false);
   const [historyQuery,setHistoryQuery] = useState("");
   const [historyStatus,setHistoryStatus] = useState("");
   const [historyStart,setHistoryStart] = useState("");
@@ -91,6 +94,8 @@ export default function AdminDashboardPage() {
   const [menuAvailable,setMenuAvailable] = useState(true);
   const [menuSort,setMenuSort] = useState("1");
   const [menuBusy,setMenuBusy] = useState(false);
+  const [menuActionId,setMenuActionId] = useState<number|null>(null);
+  const [menuActionType,setMenuActionType] = useState<"toggle"|"delete"|null>(null);
   const [menuFilter,setMenuFilter] = useState("Semua");
   const [attendance,setAttendance] = useState<AttendanceData|null>(null);
   const [attendanceDay,setAttendanceDay] = useState(today());
@@ -102,6 +107,7 @@ export default function AdminDashboardPage() {
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [loading,setLoading] = useState(true);
+  const [refreshBusy,setRefreshBusy] = useState(false);
   const [gpsOrder,setGpsOrder] = useState<number|null>(null);
   const [gpsMessage,setGpsMessage] = useState("");
   const watchRef = useRef<number|null>(null);
@@ -133,6 +139,7 @@ export default function AdminDashboardPage() {
     } finally { setLoading(false); }
   }
   async function loadSales() {
+    setSalesLoading(true);
     try {
       const q = new URLSearchParams();
       if(salesRange==="custom"){if(salesStart)q.set("start",salesStart);if(salesEnd)q.set("end",salesEnd);}
@@ -141,8 +148,10 @@ export default function AdminDashboardPage() {
       else if(salesRange==="30d"){q.set("start",ago(29));q.set("end",today());}
       setSales(await api<Sales>(`/admin/analytics/sales${q.toString()?"?"+q.toString():""}`));
     } catch(e:any){setError(e.message||"Data penjualan gagal dimuat.");}
+    finally{setSalesLoading(false);}
   }
   async function loadReviewData() {
+    setReviewsLoading(true);
     try {
       const q=new URLSearchParams({page:String(reviewPage),page_size:"15"});
       const dQ=new URLSearchParams();
@@ -155,8 +164,10 @@ export default function AdminDashboardPage() {
       ]);
       setDistribution(d);setReviews(r);
     } catch(e:any){setError(e.message||"Ulasan gagal dimuat.");}
+    finally{setReviewsLoading(false);}
   }
   async function loadHistory() {
+    setHistoryLoading(true);
     try {
       const q=new URLSearchParams({page:String(historyPage),page_size:"15"});
       if(historyQuery.trim())q.set("q",historyQuery.trim());
@@ -165,6 +176,7 @@ export default function AdminDashboardPage() {
       if(historyEnd)q.set("end",historyEnd);
       setHistory(await api<History>(`/admin/orders?${q.toString()}`));
     } catch(e:any){setError(e.message||"Riwayat gagal dimuat.");}
+    finally{setHistoryLoading(false);}
   }
   async function loadAttendance() {
     setAttendanceLoading(true);
@@ -173,6 +185,13 @@ export default function AdminDashboardPage() {
     } catch(e:any) {
       setError(e.message||"Data absensi gagal dimuat.");
     } finally { setAttendanceLoading(false); }
+  }
+  async function refreshDashboard() {
+    if(refreshBusy)return;
+    setRefreshBusy(true);
+    try {
+      await Promise.all([loadMain(),loadSales(),loadReviewData(),loadHistory()]);
+    } finally { setRefreshBusy(false); }
   }
 
   useEffect(()=>{
@@ -213,6 +232,7 @@ export default function AdminDashboardPage() {
   }
 
   async function changeStatus(order:OrderAdmin,status:string) {
+    if(busyId!==null)return;
     setBusyId(order.id);setError("");
     try {
       const updated=await api<OrderAdmin>(`/admin/orders/${order.id}/status`,{method:"PATCH",body:JSON.stringify({status})});
@@ -250,6 +270,7 @@ export default function AdminDashboardPage() {
     setError("");setMenuImage("");setMenuFile(file);
   }
   async function saveMenu(e:FormEvent) {
+    if(menuBusy)return;
     e.preventDefault();setMenuBusy(true);setError("");
     let uploadedImageId:number|null=null;
     try {
@@ -273,6 +294,7 @@ export default function AdminDashboardPage() {
     finally{setMenuBusy(false);}
   }
   async function addEmployee(e:FormEvent) {
+    if(employeeBusy)return;
     e.preventDefault();setEmployeeBusy(true);setError("");
     try{
       await api("/admin/attendance/employees",{method:"POST",body:JSON.stringify({name:employeeName.trim()})});
@@ -281,6 +303,7 @@ export default function AdminDashboardPage() {
     finally{setEmployeeBusy(false);}
   }
   async function markAttendance(employee:AttendanceEmployee,action:"check-in"|"check-out") {
+    if(attendanceBusy!==null)return;
     setAttendanceBusy(employee.id);setError("");
     try{
       await api(`/admin/attendance/employees/${employee.id}/${action}`,{method:"POST"});
@@ -289,13 +312,22 @@ export default function AdminDashboardPage() {
     finally{setAttendanceBusy(null);}
   }
   async function toggleMenu(m:MenuItem) {
-    try{await api(`/admin/menus/${m.id}/availability`,{method:"PATCH",body:JSON.stringify({available:m.available===false})});await loadMain();}
-    catch(e:any){setError(e.message||"Status menu gagal diubah.");}
+    if(menuActionId!==null)return;
+    setMenuActionId(m.id);setMenuActionType("toggle");setError("");
+    try{
+      await api(`/admin/menus/${m.id}/availability`,{method:"PATCH",body:JSON.stringify({available:m.available===false})});
+      await loadMain();
+      setNotice(m.available===false?"Menu ditampilkan kembali.":"Menu disembunyikan.");
+    }catch(e:any){setError(e.message||"Status menu gagal diubah.");}
+    finally{setMenuActionId(null);setMenuActionType(null);}
   }
   async function deleteMenu(m:MenuItem) {
     if(!confirm(`Hapus menu "${m.name}"?`))return;
+    if(menuActionId!==null)return;
+    setMenuActionId(m.id);setMenuActionType("delete");setError("");
     try{await api(`/admin/menus/${m.id}`,{method:"DELETE"});await loadMain();setNotice("Menu dihapus.");}
     catch(e:any){setError(e.message||"Menu gagal dihapus.");}
+    finally{setMenuActionId(null);setMenuActionType(null);}
   }
 
   const waiting=active.filter(o=>["waiting_confirmation","awaiting_payment"].includes(o.status));
@@ -311,6 +343,7 @@ export default function AdminDashboardPage() {
   const attendanceCheckedOut=attendanceEmployees.filter(employee=>employee.check_out_at).length;
 
   function orderCard(o:OrderAdmin) {
+    const statusBusy=busyId===o.id;
     return <article className="ops-order" key={o.id}>
       <div className="ops-order-top"><button className="ops-order-no" onClick={()=>setSelected(o)}>{o.order_number}</button><span className={`ops-status ${o.status}`}>{statusNames[o.status]||o.status}</span></div>
       <div className="ops-customer">{o.customer}</div>
@@ -319,7 +352,7 @@ export default function AdminDashboardPage() {
       <div className="ops-order-actions">
         <button className="ops-btn ops-btn-light" onClick={()=>setSelected(o)}>Detail</button>
         {o.next_status && !(o.payment_method==="qris"&&o.payment_status!=="paid") &&
-          <button className="ops-btn ops-btn-primary" disabled={busyId===o.id} onClick={()=>changeStatus(o,o.next_status!)}>{STATUS_META[o.status]?.nextActionLabel||"Lanjutkan"}</button>}
+          <button className="ops-btn ops-btn-primary" disabled={busyId!==null} onClick={()=>changeStatus(o,o.next_status!)}>{statusBusy&&<LoaderCircle className="ops-icon-spin" size={15}/>} {statusBusy?"Memproses...":STATUS_META[o.status]?.nextActionLabel||"Lanjutkan"}</button>}
       </div>
     </article>;
   }
@@ -339,11 +372,11 @@ export default function AdminDashboardPage() {
     <main className="ops-main">
       <header className="ops-topbar">
         <div><div className="ops-breadcrumb">MIE OKE <ChevronRight size={13}/> {title.toUpperCase()}</div><h1>{title}</h1></div>
-        <div className="ops-top-actions"><span className="ops-live-dot">Terhubung</span><button className="ops-icon-btn" title="Muat ulang" onClick={()=>{loadMain();loadSales();loadReviewData();loadHistory();}}><RefreshCw size={17}/></button></div>
+        <div className="ops-top-actions"><span className="ops-live-dot">Terhubung</span><button className="ops-icon-btn" title={refreshBusy?"Memuat data...":"Muat ulang"} aria-label={refreshBusy?"Memuat data":"Muat ulang"} disabled={refreshBusy} onClick={refreshDashboard}>{refreshBusy?<LoaderCircle className="ops-icon-spin" size={17}/>:<RefreshCw size={17}/>}</button></div>
       </header>
       {error&&<div className="ops-alert">{error}<button onClick={()=>setError("")}><X size={15}/></button></div>}
       {notice&&<div className="ops-notice">{notice}<button onClick={()=>setNotice("")}><X size={15}/></button></div>}
-      {loading?<div className="ops-loading">Memuat data...</div>:<>
+      {loading?<div className="ops-loading" role="status" aria-live="polite"><LoaderCircle className="ops-icon-spin" size={22}/>Memuat data dashboard...</div>:<>
         {tab==="ringkasan"&&<div className="ops-content">
           <div className="ops-welcome"><div><p>{new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date())}</p><h2>Selamat bekerja.</h2></div><button className="ops-btn ops-btn-primary" onClick={()=>setTab("pesanan")}>Buka pesanan <ChevronRight size={16}/></button></div>
           <div className="ops-stats">
@@ -376,7 +409,7 @@ export default function AdminDashboardPage() {
         </div>}
 
         {tab==="pesanan"&&<div className="ops-content">
-          <div className="ops-page-intro"><div><h2>Antrean pesanan</h2><p>Perbarui pesanan sesuai tahap pengerjaan.</p></div><button className="ops-btn ops-btn-light" onClick={loadMain}><RefreshCw size={15}/> Perbarui</button></div>
+          <div className="ops-page-intro"><div><h2>Antrean pesanan</h2><p>Perbarui pesanan sesuai tahap pengerjaan.</p></div><button className="ops-btn ops-btn-light" disabled={refreshBusy} onClick={refreshDashboard}>{refreshBusy?<LoaderCircle className="ops-icon-spin" size={15}/>:<RefreshCw size={15}/>} {refreshBusy?"Memuat...":"Perbarui"}</button></div>
           <div className="ops-board">
             <section><div className="ops-column-head"><span className="ops-column-dot orange"/><b>Pesanan masuk</b><em>{waiting.length}</em></div>{waiting.map(orderCard)}{waiting.length===0&&<div className="ops-column-empty">Kosong</div>}</section>
             <section><div className="ops-column-head"><span className="ops-column-dot yellow"/><b>Dapur</b><em>{kitchen.length}</em></div>{kitchen.map(orderCard)}{kitchen.length===0&&<div className="ops-column-empty">Kosong</div>}</section>
@@ -388,12 +421,13 @@ export default function AdminDashboardPage() {
         {tab==="menu"&&<div className="ops-content">
           <div className="ops-page-intro"><div><h2>Daftar menu</h2><p>{menus.length} menu · {menus.filter(m=>m.available!==false).length} tersedia</p></div><button className="ops-btn ops-btn-primary" onClick={newMenu}><Plus size={16}/> Tambah menu</button></div>
           <div className="ops-filter-row">{categories.map(c=><button key={c} className={menuFilter===c?"selected":""} onClick={()=>setMenuFilter(c)}>{c}</button>)}</div>
-          <div className="ops-menu-grid">{filteredMenus.map(m=><article className="ops-menu-card" key={m.id}><div className="ops-menu-image">{m.image_url?<img src={imageSrc(m.image_url)} alt={m.name}/>:<span>🍜</span>}<span className={`ops-availability ${m.available===false?"off":""}`}>{m.available===false?"Tidak tersedia":"Tersedia"}</span></div><div className="ops-menu-info"><small>{m.category||"Menu"}</small><h3>{m.name}</h3><p>{m.description||" "}</p><b>{rupiah(m.price)}</b><div className="ops-variants">{(m.variants||[]).map(v=><span key={v.name}>{v.name}{v.additional_price?` +${rupiah(v.additional_price)}`:""}</span>)}</div><div className="ops-menu-actions"><button onClick={()=>editMenu(m)}><Pencil size={14}/> Edit</button><button onClick={()=>toggleMenu(m)}>{m.available===false?<Eye size={14}/>:<EyeOff size={14}/>} {m.available===false?"Tampilkan":"Sembunyikan"}</button><button className="remove" onClick={()=>deleteMenu(m)}><Trash2 size={14}/></button></div></div></article>)}</div>
+          <div className="ops-menu-grid">{filteredMenus.map(m=>{const actionBusy=menuActionId===m.id;return <article className="ops-menu-card" key={m.id}><div className="ops-menu-image">{m.image_url?<img src={imageSrc(m.image_url)} alt={m.name}/>:<span>🍜</span>}<span className={`ops-availability ${m.available===false?"off":""}`}>{m.available===false?"Tidak tersedia":"Tersedia"}</span></div><div className="ops-menu-info"><small>{m.category||"Menu"}</small><h3>{m.name}</h3><p>{m.description||" "}</p><b>{rupiah(m.price)}</b><div className="ops-variants">{(m.variants||[]).map(v=><span key={v.name}>{v.name}{v.additional_price?` +${rupiah(v.additional_price)}`:""}</span>)}</div><div className="ops-menu-actions"><button disabled={menuActionId!==null} onClick={()=>editMenu(m)}><Pencil size={14}/> Edit</button><button disabled={menuActionId!==null} aria-busy={actionBusy&&menuActionType==="toggle"} onClick={()=>toggleMenu(m)}>{actionBusy&&menuActionType==="toggle"?<LoaderCircle className="ops-icon-spin" size={14}/>:m.available===false?<Eye size={14}/>:<EyeOff size={14}/>} {actionBusy&&menuActionType==="toggle"?"Memproses...":m.available===false?"Tampilkan":"Sembunyikan"}</button><button className="remove" disabled={menuActionId!==null} aria-label={`Hapus menu ${m.name}`} aria-busy={actionBusy&&menuActionType==="delete"} onClick={()=>deleteMenu(m)}>{actionBusy&&menuActionType==="delete"?<LoaderCircle className="ops-icon-spin" size={14}/>:<Trash2 size={14}/>}</button></div></div></article>})}</div>
         </div>}
 
         {tab==="penjualan"&&<div className="ops-content">
           <div className="ops-page-intro"><div><h2>Penjualan menu</h2><p>Lihat jumlah menu yang terjual pada periode tertentu.</p></div><div className="ops-range">{[["today","Hari ini"],["7d","7 hari"],["30d","30 hari"],["all","Semua"],["custom","Pilih tanggal"]].map(([v,l])=><button key={v} className={salesRange===v?"selected":""} onClick={()=>setSalesRange(v)}>{l}</button>)}</div></div>
           {salesRange==="custom"&&<div className="ops-date-range"><label>Dari <input type="date" value={salesStart} onChange={e=>setSalesStart(e.target.value)}/></label><label>Sampai <input type="date" value={salesEnd} onChange={e=>setSalesEnd(e.target.value)}/></label></div>}
+          {salesLoading&&<div className="ops-inline-loading" role="status"><LoaderCircle className="ops-icon-spin" size={15}/> Memuat data penjualan...</div>}
           <div className="ops-stats compact"><div className="ops-stat"><span>Total item terjual</span><b>{sales?.total_items||0}</b></div><div className="ops-stat"><span>Menu terjual</span><b>{sales?.items.length||0}</b></div><div className="ops-stat"><span>Pesanan</span><b>{sales?.total_orders||0}</b></div></div>
           <section className="ops-panel"><div className="ops-panel-head"><div><h3>Penjualan per menu</h3><p>Jumlah porsi terjual</p></div></div><div className="ops-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={sales?.items||[]} margin={{top:8,right:15,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 3" stroke="#eee8dd"/><XAxis dataKey="menu" tick={{fontSize:12}}/><YAxis allowDecimals={false} tick={{fontSize:12}}/><Tooltip/><Bar dataKey="quantity" name="Terjual" fill="#b8321e" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div></section>
           <section className="ops-panel" style={{marginTop:18}}><div className="ops-panel-head"><div><h3>Rincian menu</h3></div></div><div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Menu</th><th>Varian</th><th>Jumlah</th></tr></thead><tbody>{(sales?.items||[]).map(m=><tr key={m.menu}><td>{m.menu}</td><td>{m.variants.map(v=>`${v.variant}: ${v.quantity}`).join(" · ")}</td><td><b>{m.quantity}</b></td></tr>)}{(!sales?.items.length)&&<tr><td colSpan={3}>Belum ada data penjualan.</td></tr>}</tbody></table></div></section>
@@ -402,9 +436,10 @@ export default function AdminDashboardPage() {
         {tab==="ulasan"&&<div className="ops-content">
           <div className="ops-page-intro"><div><h2>Ulasan pelanggan</h2><p>Masukan pelanggan setelah pesanan selesai.</p></div><div className="ops-range">{[["","Semua"],["positif","Positif"],["negatif","Negatif"]].map(([v,l])=><button key={v||"all"} className={reviewFilter===v?"selected":""} onClick={()=>{setReviewFilter(v);setReviewPage(1);}}>{l}</button>)}</div></div>
           <div className="ops-date-range"><label>Dari <input type="date" value={reviewStart} onChange={e=>{setReviewStart(e.target.value);setReviewPage(1);}}/></label><label>Sampai <input type="date" value={reviewEnd} onChange={e=>{setReviewEnd(e.target.value);setReviewPage(1);}}/></label></div>
+          {reviewsLoading&&<div className="ops-inline-loading" role="status"><LoaderCircle className="ops-icon-spin" size={15}/> Memuat ulasan...</div>}
           <div className="ops-stats compact"><div className="ops-stat"><span>Semua ulasan</span><b>{distribution?.total||0}</b></div><div className="ops-stat"><span>Positif</span><b className="positive">{distribution?.positif||0}</b></div><div className="ops-stat"><span>Negatif</span><b className="negative">{distribution?.negatif||0}</b></div></div>
           <section className="ops-panel"><div className="ops-panel-head"><div><h3>Daftar ulasan</h3><p>{reviews?.total||0} ulasan</p></div></div><div className="ops-review-list">{(reviews?.items||[]).map(r=><article key={r.id}><div className="ops-review-top"><b>{r.customer}</b><span className={`ops-sentiment-tag ${r.sentiment}`}>{r.sentiment==="positif"?"Positif":"Negatif"}</span></div><p>“{r.text}”</p><div className="ops-review-foot"><span>{r.order_number}</span><time>{formatDateTimeWIB(r.created_at)}</time></div></article>)}{(!reviews?.items.length)&&<div className="ops-empty">Belum ada ulasan.</div>}</div>
-            <div className="ops-pagination"><button disabled={reviewPage<=1} onClick={()=>setReviewPage(p=>p-1)}>Sebelumnya</button><span>Halaman {reviewPage}</span><button disabled={!reviews||reviews.items.length<15} onClick={()=>setReviewPage(p=>p+1)}>Berikutnya</button></div>
+            <div className="ops-pagination"><button disabled={reviewsLoading||reviewPage<=1} onClick={()=>setReviewPage(p=>p-1)}>Sebelumnya</button><span>Halaman {reviewPage}</span><button disabled={reviewsLoading||!reviews||reviews.items.length<15} onClick={()=>setReviewPage(p=>p+1)}>Berikutnya</button></div>
           </section>
         </div>}
 
@@ -418,7 +453,7 @@ export default function AdminDashboardPage() {
               <div className="ops-panel-head"><div><h3>Daftar karyawan</h3><p>Tambahkan karyawan yang akan dicatat absensinya.</p></div></div>
               <form className="ops-attendance-add" onSubmit={addEmployee}>
                 <input className="input" minLength={2} maxLength={120} required value={employeeName} onChange={e=>setEmployeeName(e.target.value)} placeholder="Nama karyawan"/>
-                <button className="ops-btn ops-btn-primary" disabled={employeeBusy}><UserPlus size={15}/>{employeeBusy?"Menambahkan...":"Tambah"}</button>
+                <button className="ops-btn ops-btn-primary" disabled={employeeBusy} aria-busy={employeeBusy}>{employeeBusy?<LoaderCircle className="ops-icon-spin" size={15}/>:<UserPlus size={15} />}{employeeBusy?"Menambahkan...":"Tambah"}</button>
               </form>
             </section>
             <div className="ops-stats compact ops-attendance-stats">
@@ -428,7 +463,7 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           <section className="ops-panel ops-attendance-panel">
-            <div className="ops-panel-head"><div><h3>Kehadiran {attendanceDay===today()?"hari ini":formatDateShort(attendanceDay)}</h3><p>{attendanceDay===today()?"Tombol check-in dan check-out hanya aktif untuk hari ini.":"Riwayat absensi untuk tanggal yang dipilih."}</p></div><button className="ops-btn ops-btn-light" onClick={loadAttendance}><RefreshCw size={15}/> Perbarui</button></div>
+            <div className="ops-panel-head"><div><h3>Kehadiran {attendanceDay===today()?"hari ini":formatDateShort(attendanceDay)}</h3><p>{attendanceDay===today()?"Tombol check-in dan check-out hanya aktif untuk hari ini.":"Riwayat absensi untuk tanggal yang dipilih."}</p></div><button className="ops-btn ops-btn-light" disabled={attendanceLoading} onClick={loadAttendance}>{attendanceLoading?<LoaderCircle className="ops-icon-spin" size={15}/>:<RefreshCw size={15}/>} {attendanceLoading?"Memuat...":"Perbarui"}</button></div>
             {attendanceLoading?<div className="ops-empty">Memuat absensi...</div>:attendanceEmployees.length===0?<div className="ops-empty">Belum ada karyawan terdaftar.</div>:<div className="ops-attendance-list">
               {attendanceEmployees.map(employee=>{
                 const checkedIn=!!employee.check_in_at;
@@ -436,8 +471,8 @@ export default function AdminDashboardPage() {
                 return <article className="ops-attendance-row" key={employee.id}>
                   <div className="ops-attendance-person"><b>{employee.name}</b><small>{checkedIn?`Masuk ${formatTimeWIB(employee.check_in_at)}`:"Belum check-in"}{checkedOut?` · Pulang ${formatTimeWIB(employee.check_out_at)}`:""}</small></div>
                   <span className={`ops-attendance-status ${checkedOut?"done":checkedIn?"working":"absent"}`}>{checkedOut?"Sudah pulang":checkedIn?"Sedang bekerja":"Belum hadir"}</span>
-                  {attendanceDay===today()&&!checkedIn&&<button className="ops-btn ops-btn-primary" disabled={attendanceBusy===employee.id} onClick={()=>markAttendance(employee,"check-in")}><UserCheck size={15}/>{attendanceBusy===employee.id?"Menyimpan...":"Check-in"}</button>}
-                  {attendanceDay===today()&&checkedIn&&!checkedOut&&<button className="ops-btn ops-btn-light" disabled={attendanceBusy===employee.id} onClick={()=>markAttendance(employee,"check-out")}><Clock3 size={15}/>{attendanceBusy===employee.id?"Menyimpan...":"Check-out"}</button>}
+                  {attendanceDay===today()&&!checkedIn&&<button className="ops-btn ops-btn-primary" disabled={attendanceBusy!==null} aria-busy={attendanceBusy===employee.id} onClick={()=>markAttendance(employee,"check-in")}>{attendanceBusy===employee.id?<LoaderCircle className="ops-icon-spin" size={15}/>:<UserCheck size={15} />}{attendanceBusy===employee.id?"Menyimpan...":"Check-in"}</button>}
+                  {attendanceDay===today()&&checkedIn&&!checkedOut&&<button className="ops-btn ops-btn-light" disabled={attendanceBusy!==null} aria-busy={attendanceBusy===employee.id} onClick={()=>markAttendance(employee,"check-out")}>{attendanceBusy===employee.id?<LoaderCircle className="ops-icon-spin" size={15}/>:<Clock3 size={15} />}{attendanceBusy===employee.id?"Menyimpan...":"Check-out"}</button>}
                 </article>;
               })}
             </div>}
@@ -447,7 +482,8 @@ export default function AdminDashboardPage() {
         {tab==="pengaturan"&&<AdminSettings onAccountChanged={()=>{stopGps();router.replace("/admin/login");}}/>}
         {tab==="riwayat"&&<div className="ops-content">
           <div className="ops-page-intro"><div><h2>Riwayat pesanan</h2><p>Cari pesanan yang pernah masuk.</p></div></div>
-          <section className="ops-panel"><div className="ops-history-filters"><div className="ops-search"><Search size={16}/><input placeholder="Cari nomor pesanan, nama, atau WhatsApp" value={historyQuery} onChange={e=>{setHistoryQuery(e.target.value);setHistoryPage(1);}} onKeyDown={e=>e.key==="Enter"&&loadHistory()}/></div><select value={historyStatus} onChange={e=>{setHistoryStatus(e.target.value);setHistoryPage(1);}}><option value="">Semua status</option>{statusOrder.map(s=><option key={s} value={s}>{statusNames[s]}</option>)}</select><input type="date" value={historyStart} onChange={e=>{setHistoryStart(e.target.value);setHistoryPage(1);}}/><input type="date" value={historyEnd} onChange={e=>{setHistoryEnd(e.target.value);setHistoryPage(1);}}/><button className="ops-btn ops-btn-primary" onClick={loadHistory}>Cari</button></div>
+          <section className="ops-panel"><div className="ops-history-filters"><div className="ops-search"><Search size={16}/><input placeholder="Cari nomor pesanan, nama, atau WhatsApp" value={historyQuery} onChange={e=>{setHistoryQuery(e.target.value);setHistoryPage(1);}} onKeyDown={e=>e.key==="Enter"&&loadHistory()}/></div><select value={historyStatus} onChange={e=>{setHistoryStatus(e.target.value);setHistoryPage(1);}}><option value="">Semua status</option>{statusOrder.map(s=><option key={s} value={s}>{statusNames[s]}</option>)}</select><input type="date" value={historyStart} onChange={e=>{setHistoryStart(e.target.value);setHistoryPage(1);}}/><input type="date" value={historyEnd} onChange={e=>{setHistoryEnd(e.target.value);setHistoryPage(1);}}/><button className="ops-btn ops-btn-primary" disabled={historyLoading} onClick={loadHistory}>{historyLoading?<LoaderCircle className="ops-icon-spin" size={15}/>:<Search size={15}/>} {historyLoading?"Mencari...":"Cari"}</button></div>
+            {historyLoading&&<div className="ops-inline-loading" role="status"><LoaderCircle className="ops-icon-spin" size={15}/> Memuat riwayat...</div>}
             <div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Pesanan</th><th>Pelanggan</th><th>Pembayaran</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{(history?.items||[]).map(o=><tr key={o.id}><td><b>{o.order_number}</b><small>{formatDateTimeWIB(o.created_at)}</small></td><td>{o.customer}<small>{o.phone}</small></td><td>{paymentLabel(o.payment_method,o.payment_status)}</td><td><b>{rupiah(o.total)}</b></td><td><span className={`ops-status ${o.status}`}>{statusNames[o.status]||o.status}</span></td><td><button className="ops-text-btn" onClick={()=>setSelected(o)}>Detail</button></td></tr>)}{(!history?.items.length)&&<tr><td colSpan={6}>Tidak ada pesanan yang cocok.</td></tr>}</tbody></table></div>
             <div className="ops-pagination"><span>{history?.total||0} pesanan</span><div><button disabled={historyPage<=1} onClick={()=>setHistoryPage(p=>p-1)}>Sebelumnya</button><span>{historyPage}</span><button disabled={!history||history.items.length<15} onClick={()=>setHistoryPage(p=>p+1)}>Berikutnya</button></div></div>
           </section>
@@ -466,10 +502,10 @@ export default function AdminDashboardPage() {
           {selected.events?.length>0&&<section><h3>Perjalanan pesanan</h3><div className="ops-events">{selected.events.map((e,i)=><div key={i}><span className="ops-event-dot"/><div><b>{statusNames[e.status]||e.status}</b><small>{formatDateTimeWIB(e.at)}</small></div></div>)}</div></section>}
           {selected.review&&<section><div className="ops-section-head"><h3>Ulasan</h3><span className={`ops-sentiment-tag ${selected.review.sentiment}`}>{selected.review.sentiment==="positif"?"Positif":"Negatif"}</span></div><p>“{selected.review.text}”</p></section>}
           <section className="ops-drawer-actions">
-            {selected.next_status&&!(selected.payment_method==="qris"&&selected.payment_status!=="paid")&&<button className="ops-btn ops-btn-primary full" disabled={busyId===selected.id} onClick={()=>changeStatus(selected,selected.next_status!)}>{STATUS_META[selected.status]?.nextActionLabel||"Lanjutkan pesanan"}</button>}
+            {selected.next_status&&!(selected.payment_method==="qris"&&selected.payment_status!=="paid")&&<button className="ops-btn ops-btn-primary full" disabled={busyId!==null} aria-busy={busyId===selected.id} onClick={()=>changeStatus(selected,selected.next_status!)}>{busyId===selected.id&&<LoaderCircle className="ops-icon-spin" size={15}/>} {busyId===selected.id?"Memproses...":STATUS_META[selected.status]?.nextActionLabel||"Lanjutkan pesanan"}</button>}
             {selected.status==="on_delivery"&&<a className="ops-btn ops-btn-wa full" href={waDeliveryTemplate(selected)} target="_blank" rel="noreferrer">Kirim info pengantaran via WhatsApp</a>}
             {selected.status==="completed"&&<a className="ops-btn ops-btn-wa full" href={waReviewTemplate(selected)} target="_blank" rel="noreferrer">Kirim ucapan & minta ulasan</a>}
-            {selected.can_cancel&&<button className="ops-btn ops-btn-light full" onClick={()=>changeStatus(selected,"cancelled")}>Batalkan pesanan</button>}
+            {selected.can_cancel&&<button className="ops-btn ops-btn-light full" disabled={busyId!==null} aria-busy={busyId===selected.id} onClick={()=>changeStatus(selected,"cancelled")}>{busyId===selected.id?<LoaderCircle className="ops-icon-spin" size={15}/>:null} {busyId===selected.id?"Memproses...":"Batalkan pesanan"}</button>}
           </section>
         </div>
       </aside>
@@ -488,7 +524,7 @@ export default function AdminDashboardPage() {
         {menuVariants.map((v,i)=><div className="ops-form-grid variant" key={i}><input value={v.name} onChange={e=>setMenuVariants(old=>old.map((x,j)=>i===j?{...x,name:e.target.value}:x))} placeholder="Nama varian"/><input type="number" min="0" value={v.additional_price} onChange={e=>setMenuVariants(old=>old.map((x,j)=>i===j?{...x,additional_price:Number(e.target.value)}:x))} placeholder="Tambahan harga"/><button type="button" onClick={()=>setMenuVariants(old=>old.filter((_,j)=>i!==j))}>Hapus</button></div>)}
         <label className="ops-check"><input type="checkbox" checked={menuAvailable} onChange={e=>setMenuAvailable(e.target.checked)}/> Tampilkan menu di katalog</label>
       </div>
-      <div className="ops-modal-foot"><button type="button" className="ops-btn ops-btn-light" onClick={closeMenuModal}>Batal</button><button className="ops-btn ops-btn-primary" disabled={menuBusy}>{menuBusy?"Menyimpan...":"Simpan menu"}</button></div>
+      <div className="ops-modal-foot"><button type="button" className="ops-btn ops-btn-light" disabled={menuBusy} onClick={closeMenuModal}>Batal</button><button className="ops-btn ops-btn-primary" disabled={menuBusy} aria-busy={menuBusy}>{menuBusy&&<LoaderCircle className="ops-icon-spin" size={15}/>} {menuBusy?"Menyimpan...":"Simpan menu"}</button></div>
     </form></div>}
   </div>;
 }
