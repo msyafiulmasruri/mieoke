@@ -368,6 +368,21 @@ export function waReviewTemplate(o: OrderAdmin): string {
   return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
 }
 
+export function waAdminNoteTemplate(o: OrderAdmin, note: string): string {
+  const phone = String(o.phone || "").replace(/\D/g, "").replace(/^0/, "62");
+  const msg = [
+    `Halo Kak ${o.customer}, berikut informasi untuk pesanan Mie Oke Anda.`,
+    ``,
+    `Nomor pesanan: ${o.order_number}`,
+    `Catatan dari admin:`,
+    note.trim(),
+    ``,
+    `Pantau pesanan: ${o.tracking_url}`,
+    `Terima kasih telah memesan di Mie Oke.`,
+  ].join("\n");
+  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+}
+
 export function waAdminContactLink(whatsappNumber: string, text: string): string {
   const clean = whatsappNumber.replace(/\D/g, "").replace(/^0/, "62");
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;

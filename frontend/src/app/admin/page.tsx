@@ -19,7 +19,7 @@ import LiveTrackingMap from "@/components/LiveTrackingMap";
 import {
   api, clearAdminToken, formatDateShort, formatDateTimeWIB, formatTimeWIB, imageSrc,
   MenuItem, MenuVariant, OrderAdmin, paymentLabel, rupiah, STATUS_META,
-  token, waDeliveryTemplate, waReviewTemplate
+  token, waAdminNoteTemplate, waDeliveryTemplate, waReviewTemplate
 } from "@/lib/api";
 
 type Tab = "ringkasan" | "pesanan" | "menu" | "penjualan" | "ulasan" | "riwayat" | "absensi" | "pengaturan";
@@ -61,6 +61,7 @@ export default function AdminDashboardPage() {
   const [summary,setSummary] = useState<Summary|null>(null);
   const [active,setActive] = useState<OrderAdmin[]>([]);
   const [selected,setSelected] = useState<OrderAdmin|null>(null);
+  const [digitalNote,setDigitalNote] = useState("");
   const [sales,setSales] = useState<Sales|null>(null);
   const [salesLoading,setSalesLoading] = useState(false);
   const [salesRange,setSalesRange] = useState("today");
@@ -113,6 +114,11 @@ export default function AdminDashboardPage() {
   const watchRef = useRef<number|null>(null);
   const heartbeatRef = useRef<ReturnType<typeof setInterval>|null>(null);
   const lastGpsRef = useRef(0);
+
+  function openOrder(order:OrderAdmin) {
+    setDigitalNote("");
+    setSelected(order);
+  }
 
   useEffect(()=>{
     if(!menuFile){setMenuFilePreview("");return;}
@@ -345,12 +351,12 @@ export default function AdminDashboardPage() {
   function orderCard(o:OrderAdmin) {
     const statusBusy=busyId===o.id;
     return <article className="ops-order" key={o.id}>
-      <div className="ops-order-top"><button className="ops-order-no" onClick={()=>setSelected(o)}>{o.order_number}</button><span className={`ops-status ${o.status}`}>{statusNames[o.status]||o.status}</span></div>
+      <div className="ops-order-top"><button className="ops-order-no" onClick={()=>openOrder(o)}>{o.order_number}</button><span className={`ops-status ${o.status}`}>{statusNames[o.status]||o.status}</span></div>
       <div className="ops-customer">{o.customer}</div>
       <div className="ops-muted">{o.items.map(i=>`${i.quantity}× ${i.name}${i.variant?` · ${i.variant}`:""}`).join(", ")}</div>
       <div className="ops-order-bottom"><span>{formatTimeWIB(o.created_at)} · {paymentLabel(o.payment_method,o.payment_status)}</span><b>{rupiah(o.total)}</b></div>
       <div className="ops-order-actions">
-        <button className="ops-btn ops-btn-light" onClick={()=>setSelected(o)}>Detail</button>
+        <button className="ops-btn ops-btn-light" onClick={()=>openOrder(o)}>Detail</button>
         {o.next_status && !(o.payment_method==="qris"&&o.payment_status!=="paid") &&
           <button className="ops-btn ops-btn-primary" disabled={busyId!==null} onClick={()=>changeStatus(o,o.next_status!)}>{statusBusy&&<LoaderCircle className="ops-icon-spin" size={15}/>} {statusBusy?"Memproses...":STATUS_META[o.status]?.nextActionLabel||"Lanjutkan"}</button>}
       </div>
@@ -389,7 +395,7 @@ export default function AdminDashboardPage() {
             <section className="ops-panel">
               <div className="ops-panel-head"><div><h3>Pesanan perlu ditangani</h3><p>Pesanan baru yang menunggu tindakan</p></div><button className="ops-text-btn" onClick={()=>setTab("pesanan")}>Semua pesanan <ChevronRight size={14}/></button></div>
               <div className="ops-list">
-                {waiting.slice(0,5).map(o=><div className="ops-list-row" key={o.id}><div className="ops-order-symbol"><PackageCheck size={17}/></div><div className="ops-list-main"><b>{o.order_number} · {o.customer}</b><small>{o.items.map(i=>`${i.quantity}× ${i.name}`).join(", ")}</small></div><div className="ops-list-side"><b>{rupiah(o.total)}</b><button onClick={()=>setSelected(o)}>Buka</button></div></div>)}
+                {waiting.slice(0,5).map(o=><div className="ops-list-row" key={o.id}><div className="ops-order-symbol"><PackageCheck size={17}/></div><div className="ops-list-main"><b>{o.order_number} · {o.customer}</b><small>{o.items.map(i=>`${i.quantity}× ${i.name}`).join(", ")}</small></div><div className="ops-list-side"><b>{rupiah(o.total)}</b><button onClick={()=>openOrder(o)}>Buka</button></div></div>)}
                 {waiting.length===0&&<div className="ops-empty">Tidak ada pesanan yang menunggu.</div>}
               </div>
             </section>
@@ -415,7 +421,7 @@ export default function AdminDashboardPage() {
             <section><div className="ops-column-head"><span className="ops-column-dot yellow"/><b>Dapur</b><em>{kitchen.length}</em></div>{kitchen.map(orderCard)}{kitchen.length===0&&<div className="ops-column-empty">Kosong</div>}</section>
             <section><div className="ops-column-head"><span className="ops-column-dot green"/><b>Pengantaran</b><em>{delivery.length}</em></div>{delivery.map(orderCard)}{delivery.length===0&&<div className="ops-column-empty">Kosong</div>}</section>
           </div>
-          <section className="ops-panel" style={{marginTop:20}}><div className="ops-panel-head"><div><h3>Selesai hari ini</h3><p>Pesanan yang sudah diterima pelanggan</p></div><span className="ops-count">{done.length}</span></div><div className="ops-done-list">{done.slice(0,8).map(o=><button key={o.id} onClick={()=>setSelected(o)}><span>{o.order_number}</span><b>{o.customer}</b><strong>{rupiah(o.total)}</strong><ChevronRight size={15}/></button>)}{done.length===0&&<div className="ops-empty">Belum ada pesanan selesai hari ini.</div>}</div></section>
+          <section className="ops-panel" style={{marginTop:20}}><div className="ops-panel-head"><div><h3>Selesai hari ini</h3><p>Pesanan yang sudah diterima pelanggan</p></div><span className="ops-count">{done.length}</span></div><div className="ops-done-list">{done.slice(0,8).map(o=><button key={o.id} onClick={()=>openOrder(o)}><span>{o.order_number}</span><b>{o.customer}</b><strong>{rupiah(o.total)}</strong><ChevronRight size={15}/></button>)}{done.length===0&&<div className="ops-empty">Belum ada pesanan selesai hari ini.</div>}</div></section>
         </div>}
 
         {tab==="menu"&&<div className="ops-content">
@@ -484,7 +490,7 @@ export default function AdminDashboardPage() {
           <div className="ops-page-intro"><div><h2>Riwayat pesanan</h2><p>Cari pesanan yang pernah masuk.</p></div></div>
           <section className="ops-panel"><div className="ops-history-filters"><div className="ops-search"><Search size={16}/><input placeholder="Cari nomor pesanan, nama, atau WhatsApp" value={historyQuery} onChange={e=>{setHistoryQuery(e.target.value);setHistoryPage(1);}} onKeyDown={e=>e.key==="Enter"&&loadHistory()}/></div><select value={historyStatus} onChange={e=>{setHistoryStatus(e.target.value);setHistoryPage(1);}}><option value="">Semua status</option>{statusOrder.map(s=><option key={s} value={s}>{statusNames[s]}</option>)}</select><input type="date" value={historyStart} onChange={e=>{setHistoryStart(e.target.value);setHistoryPage(1);}}/><input type="date" value={historyEnd} onChange={e=>{setHistoryEnd(e.target.value);setHistoryPage(1);}}/><button className="ops-btn ops-btn-primary" disabled={historyLoading} onClick={loadHistory}>{historyLoading?<LoaderCircle className="ops-icon-spin" size={15}/>:<Search size={15}/>} {historyLoading?"Mencari...":"Cari"}</button></div>
             {historyLoading&&<div className="ops-inline-loading" role="status"><LoaderCircle className="ops-icon-spin" size={15}/> Memuat riwayat...</div>}
-            <div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Pesanan</th><th>Pelanggan</th><th>Pembayaran</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{(history?.items||[]).map(o=><tr key={o.id}><td><b>{o.order_number}</b><small>{formatDateTimeWIB(o.created_at)}</small></td><td>{o.customer}<small>{o.phone}</small></td><td>{paymentLabel(o.payment_method,o.payment_status)}</td><td><b>{rupiah(o.total)}</b></td><td><span className={`ops-status ${o.status}`}>{statusNames[o.status]||o.status}</span></td><td><button className="ops-text-btn" onClick={()=>setSelected(o)}>Detail</button></td></tr>)}{(!history?.items.length)&&<tr><td colSpan={6}>Tidak ada pesanan yang cocok.</td></tr>}</tbody></table></div>
+            <div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Pesanan</th><th>Pelanggan</th><th>Pembayaran</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{(history?.items||[]).map(o=><tr key={o.id}><td><b>{o.order_number}</b><small>{formatDateTimeWIB(o.created_at)}</small></td><td>{o.customer}<small>{o.phone}</small></td><td>{paymentLabel(o.payment_method,o.payment_status)}</td><td><b>{rupiah(o.total)}</b></td><td><span className={`ops-status ${o.status}`}>{statusNames[o.status]||o.status}</span></td><td><button className="ops-text-btn" onClick={()=>openOrder(o)}>Detail</button></td></tr>)}{(!history?.items.length)&&<tr><td colSpan={6}>Tidak ada pesanan yang cocok.</td></tr>}</tbody></table></div>
             <div className="ops-pagination"><span>{history?.total||0} pesanan</span><div><button disabled={historyPage<=1} onClick={()=>setHistoryPage(p=>p-1)}>Sebelumnya</button><span>{historyPage}</span><button disabled={!history||history.items.length<15} onClick={()=>setHistoryPage(p=>p+1)}>Berikutnya</button></div></div>
           </section>
         </div>}
@@ -501,6 +507,17 @@ export default function AdminDashboardPage() {
           {selected.status==="on_delivery"&&<section><div className="ops-section-head"><h3>Lokasi kurir</h3><span className={`ops-gps-state ${selected.courier_location?.is_live?"live":""}`}>{selected.courier_location?.is_live?"Aktif":selected.courier_location?"Lokasi terakhir":"Menunggu GPS"}</span></div><LiveTrackingMap storeLocation={selected.store_location||null} destinationLocation={selected.lat!==null&&selected.lng!==null?{lat:selected.lat,lng:selected.lng}:null} courierLocation={selected.courier_location||null} status={selected.status} height={250}/><p className="ops-hint">{gpsMessage|| (selected.courier_location?.updated_at?`Diperbarui ${formatTimeWIB(selected.courier_location.updated_at)}`:"Buka detail ini dari HP pengantar untuk membagikan lokasi.")}</p>{gpsOrder===selected.id?<button className="ops-btn ops-btn-danger full" onClick={()=>stopGps()}><Square size={15}/> Hentikan lokasi</button>:<button className="ops-btn ops-btn-primary full" onClick={()=>startGps(selected)}><Radio size={15}/> Mulai bagikan lokasi</button>}</section>}
           {selected.events?.length>0&&<section><h3>Perjalanan pesanan</h3><div className="ops-events">{selected.events.map((e,i)=><div key={i}><span className="ops-event-dot"/><div><b>{statusNames[e.status]||e.status}</b><small>{formatDateTimeWIB(e.at)}</small></div></div>)}</div></section>}
           {selected.review&&<section><div className="ops-section-head"><h3>Ulasan</h3><span className={`ops-sentiment-tag ${selected.review.sentiment}`}>{selected.review.sentiment==="positif"?"Positif":"Negatif"}</span></div><p>“{selected.review.text}”</p></section>}
+          <section>
+            <h3>Catatan digital untuk pelanggan</h3>
+            <div className="field">
+              <label htmlFor="admin-digital-note">Pesan dari admin</label>
+              <textarea id="admin-digital-note" className="textarea" maxLength={1000} rows={4} value={digitalNote} onChange={e=>setDigitalNote(e.target.value)} placeholder="Tulis informasi atau catatan yang ingin disampaikan kepada pelanggan."/>
+            </div>
+            <p className="ops-hint">Pesan akan disiapkan di WhatsApp. Periksa kembali isinya, lalu tekan Kirim di WhatsApp. Catatan ini tidak disimpan di sistem.</p>
+            {digitalNote.trim()
+              ? <a className="ops-btn ops-btn-wa full" href={waAdminNoteTemplate(selected,digitalNote)} target="_blank" rel="noreferrer">Teruskan catatan melalui WhatsApp</a>
+              : <button className="ops-btn ops-btn-wa full" type="button" disabled>Isi catatan untuk melanjutkan</button>}
+          </section>
           <section className="ops-drawer-actions">
             {selected.next_status&&!(selected.payment_method==="qris"&&selected.payment_status!=="paid")&&<button className="ops-btn ops-btn-primary full" disabled={busyId!==null} aria-busy={busyId===selected.id} onClick={()=>changeStatus(selected,selected.next_status!)}>{busyId===selected.id&&<LoaderCircle className="ops-icon-spin" size={15}/>} {busyId===selected.id?"Memproses...":STATUS_META[selected.status]?.nextActionLabel||"Lanjutkan pesanan"}</button>}
             {selected.status==="on_delivery"&&<a className="ops-btn ops-btn-wa full" href={waDeliveryTemplate(selected)} target="_blank" rel="noreferrer">Kirim info pengantaran via WhatsApp</a>}
