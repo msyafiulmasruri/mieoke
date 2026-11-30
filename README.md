@@ -79,8 +79,6 @@ GROQ_API_KEY=isi_api_key_groq_anda_disini
 GROQ_MODEL=openai/gpt-oss-120b
 GROQ_TEMPERATURE=0.3
 GROQ_MAX_TOKENS=700
-PAYMENT_MODE=mock
-DOKU_RETURN_URL=http://localhost:3000/payment/result
 MODEL_PATH=models/model_sentimen_mie_oke.joblib
 PREPROCESS_CONFIG_PATH=models/konfigurasi_preprocessing_mie_oke.json
 ```
@@ -180,4 +178,5 @@ Project/
 
 ### 3. Keamanan & Environment
 - Jangan pernah melakukan commit file `backend/.env` maupun `frontend/.env.local` ke repositori Git.
-- Simpan seluruh kredensial rahasia (`DATABASE_URL`, `JWT_SECRET_KEY`, `GROQ_API_KEY`, `DOKU_SECRET_KEY`) hanya di sisi server backend.
+- Pembayaran QRIS memakai kode statis di `frontend/public/qris-mie-oke.jpeg`; bukti pelanggan tersimpan di database dan hanya bisa dilihat admin.
+- Simpan seluruh kredensial rahasia (`DATABASE_URL`, `JWT_SECRET_KEY`, `GROQ_API_KEY`) hanya di sisi server backend.

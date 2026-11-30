@@ -28,6 +28,13 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 MAX_MENU_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_MENU_IMAGE_STORED_BYTES = 512 * 1024
 MAX_MENU_IMAGE_PIXELS = 20_000_000
+MAX_PAYMENT_PROOF_UPLOAD_BYTES = 4 * 1024 * 1024
+MAX_PAYMENT_PROOF_PIXELS = 20_000_000
+PAYMENT_PROOF_MEDIA_TYPES = {
+    "JPEG": "image/jpeg",
+    "PNG": "image/png",
+    "WEBP": "image/webp",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -51,13 +58,6 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     groq_temperature: float = 0.3
     groq_max_tokens: int = 1024
-    payment_mode: str = "mock"
-    doku_client_id: str = ""
-    doku_secret_key: str = ""
-    doku_base_url: str = ""
-    doku_qris_create_path: str = ""
-    doku_callback_url: str = ""
-    doku_return_url: str = ""
     model_path: str = "models/model_sentimen_mie_oke.joblib"
     preprocess_config_path: str = "models/konfigurasi_preprocessing_mie_oke.json"
 
@@ -189,7 +189,23 @@ class Order(Base):
     events: Mapped[list["OrderEvent"]] = relationship(
         back_populates="order", cascade="all,delete-orphan", order_by="OrderEvent.created_at"
     )
+    payment_proofs: Mapped[list["PaymentProof"]] = relationship(
+        back_populates="order", cascade="all,delete-orphan", order_by="PaymentProof.id"
+    )
     review: Mapped[Optional["Review"]] = relationship(back_populates="order", uselist=False)
+
+
+class PaymentProof(Base):
+    __tablename__ = "payment_proofs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    media_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="under_review", nullable=False)
+    rejection_reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    order: Mapped[Order] = relationship(back_populates="payment_proofs")
 
 
 class OrderLine(Base):
@@ -348,12 +364,18 @@ def serialize_public(o: Order) -> dict:
     elif o.status == "completed":
         eta_minutes = 0
 
+    latest_proof = o.payment_proofs[-1] if o.payment_proofs else None
     return {
         "order_number": o.number,
         "customer_first_name": first_name(o.customer),
         "status": o.status,
         "payment_method": o.payment_method,
         "payment_status": o.payment_status,
+        "payment_proof": {
+            "status": latest_proof.status,
+            "rejection_reason": latest_proof.rejection_reason,
+            "uploaded_at": iso(latest_proof.created_at),
+        } if latest_proof else None,
         "subtotal": o.subtotal,
         "total": o.total,
         "created_at": iso(o.created_at),
@@ -387,13 +409,24 @@ def serialize_admin(o: Order) -> dict:
             "review": {"text": o.review.text, "sentiment": o.review.sentiment, "created_at": iso(o.review.created_at)}
             if o.review
             else None,
+            "payment_proof": {
+                "id": o.payment_proofs[-1].id,
+                "status": o.payment_proofs[-1].status,
+                "rejection_reason": o.payment_proofs[-1].rejection_reason,
+                "uploaded_at": iso(o.payment_proofs[-1].created_at),
+            } if o.payment_proofs else None,
         }
     )
     return d
 
 
 def order_query(db: Session):
-    return db.query(Order).options(selectinload(Order.items), selectinload(Order.events), selectinload(Order.review))
+    return db.query(Order).options(
+        selectinload(Order.items),
+        selectinload(Order.events),
+        selectinload(Order.review),
+        selectinload(Order.payment_proofs),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -535,6 +568,11 @@ class ReviewInput(BaseModel):
 
 class StatusInput(BaseModel):
     status: str
+
+
+class PaymentProofReviewInput(BaseModel):
+    decision: str = Field(pattern="^(approve|reject)$")
+    rejection_reason: str = Field(default="", max_length=500)
 
 
 class CourierLocationInput(BaseModel):
@@ -790,7 +828,7 @@ def public_config(db: Session = Depends(db_session)):
         "store_lat": settings.store_lat,
         "store_lng": settings.store_lng,
         "whatsapp_number": business_number(db),
-        "payment_mode": settings.payment_mode,
+        "payment_mode": "static_qris",
         "assistant_enabled": bool(settings.groq_api_key),
     }
 
@@ -837,9 +875,6 @@ def checkout(p: CheckoutInput, db: Session = Depends(db_session)):
         lines.append((m, x, price))
 
     is_qris = p.payment_method == "qris"
-    if is_qris and settings.payment_mode == "doku":
-        raise HTTPException(501, "Pembayaran QRIS DOKU belum diaktifkan. Silakan pilih COD.")
-
     o = Order(
         number="MOK-" + datetime.now(WIB).strftime("%y%m%d") + "-" + secrets.token_hex(2).upper(),
         token=secrets.token_urlsafe(24),
@@ -961,25 +996,112 @@ def chat(p: ChatInput, db: Session = Depends(db_session)):
 
 
 # ----- Pembayaran ----------------------------------------------------------
-@app.post("/api/v1/payments/mock/confirm/{token}")
-def mock_confirm(token: str, db: Session = Depends(db_session)):
-    if settings.payment_mode != "mock":
-        raise HTTPException(404, "Tidak tersedia.")
-    o = db.query(Order).filter_by(token=token).first()
-    if not o:
+@app.post("/api/v1/payments/qris/proof/{token}")
+async def upload_qris_payment_proof(
+    token: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(db_session),
+):
+    order = db.query(Order).filter_by(token=token).with_for_update().first()
+    if not order:
         raise HTTPException(404, "Pesanan tidak ditemukan.")
-    if o.status != "awaiting_payment":
-        raise HTTPException(409, "Pesanan ini tidak sedang menunggu pembayaran.")
-    o.payment_status = "paid"
-    add_event(db, o, "waiting_confirmation")
+    if order.payment_method != "qris" or order.status != "awaiting_payment":
+        raise HTTPException(409, "Pesanan ini tidak menunggu bukti pembayaran QRIS.")
+    if order.payment_status == "under_review":
+        raise HTTPException(409, "Bukti pembayaran sedang diperiksa admin.")
+    if order.payment_status in ("paid", "cod_due"):
+        raise HTTPException(409, "Pembayaran pesanan ini tidak dapat diubah.")
+
+    raw = await file.read(MAX_PAYMENT_PROOF_UPLOAD_BYTES + 1)
+    await file.close()
+    if len(raw) > MAX_PAYMENT_PROOF_UPLOAD_BYTES:
+        raise HTTPException(413, "Ukuran bukti pembayaran maksimal 4 MB.")
+    try:
+        with Image.open(BytesIO(raw)) as image:
+            image_format = image.format or ""
+            if image_format not in PAYMENT_PROOF_MEDIA_TYPES:
+                raise ValueError("Format bukti harus JPG, PNG, atau WebP.")
+            if image.width * image.height > MAX_PAYMENT_PROOF_PIXELS:
+                raise ValueError("Resolusi bukti pembayaran terlalu besar.")
+            image.verify()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError) as exc:
+        raise HTTPException(422, str(exc) or "File bukti pembayaran tidak valid.") from exc
+
+    proof = PaymentProof(
+        order_id=order.id,
+        content=raw,
+        media_type=PAYMENT_PROOF_MEDIA_TYPES[image_format],
+        status="under_review",
+    )
+    db.add(proof)
+    order.payment_status = "under_review"
+    order.updated_at = datetime.utcnow()
     db.commit()
-    return {"message": "Pembayaran simulasi berhasil (khusus development)."}
+    db.refresh(proof)
+    return {
+        "message": "Bukti pembayaran terkirim dan menunggu pemeriksaan admin.",
+        "payment_status": order.payment_status,
+    }
 
 
-@app.post("/api/v1/payments/doku/callback")
-def doku_callback():
-    # Implementasikan verifikasi signature dan mapping status sesuai kontrak resmi DOKU sebelum digunakan.
-    raise HTTPException(501, "Callback DOKU belum diaktifkan. Status paid tidak boleh dipercaya dari redirect browser.")
+@app.get("/api/v1/admin/payment-proofs/{proof_id}/image")
+def admin_payment_proof_image(
+    proof_id: int,
+    db: Session = Depends(db_session),
+    a: Admin = Depends(admin_required),
+):
+    proof = db.get(PaymentProof, proof_id)
+    if not proof:
+        raise HTTPException(404, "Bukti pembayaran tidak ditemukan.")
+    return Response(
+        content=proof.content,
+        media_type=proof.media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
+@app.patch("/api/v1/admin/payment-proofs/{proof_id}")
+def review_qris_payment_proof(
+    proof_id: int,
+    p: PaymentProofReviewInput,
+    db: Session = Depends(db_session),
+    a: Admin = Depends(admin_required),
+):
+    proof = db.query(PaymentProof).filter_by(id=proof_id).with_for_update().first()
+    if not proof:
+        raise HTTPException(404, "Bukti pembayaran tidak ditemukan.")
+    order = db.query(Order).filter_by(id=proof.order_id).with_for_update().first()
+    if order is None or order.status != "awaiting_payment" or order.payment_status != "under_review":
+        raise HTTPException(409, "Pembayaran ini sudah tidak menunggu verifikasi.")
+    if proof.status != "under_review":
+        raise HTTPException(409, "Bukti pembayaran ini sudah diperiksa.")
+
+    if p.decision == "reject":
+        reason = p.rejection_reason.strip()
+        if len(reason) < 3:
+            raise HTTPException(422, "Alasan penolakan minimal 3 karakter.")
+        proof.status = "rejected"
+        proof.rejection_reason = reason
+        proof.verified_at = datetime.utcnow()
+        order.payment_status = "rejected"
+        message = "Bukti pembayaran ditolak. Pelanggan dapat mengunggah ulang bukti."
+    else:
+        proof.status = "approved"
+        proof.rejection_reason = ""
+        proof.verified_at = datetime.utcnow()
+        order.payment_status = "paid"
+        add_event(db, order, "waiting_confirmation")
+        message = "Pembayaran QRIS terverifikasi."
+
+    order.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(order)
+    return {"message": message, "order": serialize_admin(order_query(db).filter(Order.id == order.id).first())}
 
 
 # ----- Admin ----------------------------------------------------------------

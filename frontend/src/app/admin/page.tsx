@@ -17,7 +17,7 @@ import {
 import AdminSettings from "@/components/AdminSettings";
 import LiveTrackingMap from "@/components/LiveTrackingMap";
 import {
-  api, clearAdminToken, formatDateShort, formatDateTimeWIB, formatTimeWIB, imageSrc,
+  api, apiBlob, clearAdminToken, formatDateShort, formatDateTimeWIB, formatTimeWIB, imageSrc,
   MenuItem, MenuVariant, OrderAdmin, paymentLabel, rupiah, STATUS_META,
   token, waAdminNoteTemplate, waDeliveryTemplate, waReviewTemplate
 } from "@/lib/api";
@@ -62,6 +62,9 @@ export default function AdminDashboardPage() {
   const [active,setActive] = useState<OrderAdmin[]>([]);
   const [selected,setSelected] = useState<OrderAdmin|null>(null);
   const [digitalNote,setDigitalNote] = useState("");
+  const [proofImageUrl,setProofImageUrl] = useState("");
+  const [proofImageError,setProofImageError] = useState("");
+  const [proofRejectReason,setProofRejectReason] = useState("");
   const [sales,setSales] = useState<Sales|null>(null);
   const [salesLoading,setSalesLoading] = useState(false);
   const [salesRange,setSalesRange] = useState("today");
@@ -117,6 +120,7 @@ export default function AdminDashboardPage() {
 
   function openOrder(order:OrderAdmin) {
     setDigitalNote("");
+    setProofRejectReason("");
     setSelected(order);
   }
 
@@ -126,6 +130,23 @@ export default function AdminDashboardPage() {
     setMenuFilePreview(preview);
     return ()=>URL.revokeObjectURL(preview);
   },[menuFile]);
+
+  useEffect(()=>{
+    setProofImageUrl("");
+    setProofImageError("");
+    const proofId=selected?.payment_proof?.id;
+    if(!proofId)return;
+    let cancelled=false;
+    let objectUrl="";
+    apiBlob(`/admin/payment-proofs/${proofId}/image`)
+      .then(blob=>{
+        objectUrl=URL.createObjectURL(blob);
+        if(cancelled){URL.revokeObjectURL(objectUrl);return;}
+        setProofImageUrl(objectUrl);
+      })
+      .catch(e=>{if(!cancelled)setProofImageError(e.message||"Bukti pembayaran gagal dimuat.");});
+    return ()=>{cancelled=true;if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[selected?.payment_proof?.id]);
 
   async function loadMain() {
     try {
@@ -247,6 +268,28 @@ export default function AdminDashboardPage() {
       setNotice(`Pesanan ${order.order_number} diperbarui.`);
     } catch(e:any){setError(e.message||"Status gagal diperbarui.");}
     finally{setBusyId(null);}
+  }
+
+  async function reviewPaymentProof(order:OrderAdmin,decision:"approve"|"reject") {
+    const reason=proofRejectReason.trim();
+    if(decision==="reject"&&reason.length<3) {
+      setError("Tulis alasan penolakan minimal 3 karakter.");
+      return;
+    }
+    if(!order.payment_proof?.id)return;
+    setBusyId(order.id);setError("");
+    try {
+      const result=await api<{message:string;order:OrderAdmin}>(`/admin/payment-proofs/${order.payment_proof.id}`,{
+        method:"PATCH",
+        body:JSON.stringify({decision,rejection_reason:decision==="reject"?reason:""}),
+      });
+      setSelected(result.order);
+      setProofRejectReason("");
+      setNotice(result.message);
+      await loadMain();
+    } catch(e:any) {
+      setError(e.message||"Verifikasi pembayaran gagal diproses.");
+    } finally {setBusyId(null);}
   }
 
   function closeMenuModal() {
@@ -504,6 +547,22 @@ export default function AdminDashboardPage() {
           <div className="ops-detail-status"><span className={`ops-status ${selected.status}`}>{statusNames[selected.status]||selected.status}</span><b>{rupiah(selected.total)}</b></div>
           <section><h3>Pelanggan</h3><p><b>{selected.customer}</b></p><p><Phone size={14}/> {selected.phone}</p><p><MapPin size={14}/> {selected.address}</p>{selected.maps_url&&<a className="ops-text-btn" href={selected.maps_url} target="_blank" rel="noreferrer">Buka titik tujuan <ExternalLink size={13}/></a>}</section>
           <section><h3>Pesanan</h3>{selected.items.map((it,i)=><div className="ops-line-item" key={i}><span>{it.quantity}× {it.name}{it.variant?` · ${it.variant}`:""}{it.note&&<small>Catatan: {it.note}</small>}</span><b>{rupiah(it.line_total)}</b></div>)}<div className="ops-line-total"><span>{paymentLabel(selected.payment_method,selected.payment_status)}</span><b>{rupiah(selected.total)}</b></div></section>
+          {selected.payment_method==="qris"&&<section>
+            <div className="ops-section-head"><h3>Bukti pembayaran QRIS</h3><span className={`ops-status ${selected.payment_status==="paid"?"completed":selected.payment_status==="rejected"?"cancelled":"awaiting_payment"}`}>{paymentLabel(selected.payment_method,selected.payment_status)}</span></div>
+            {!selected.payment_proof?<p className="ops-hint">Pelanggan belum mengunggah bukti pembayaran.</p>:<>
+              <p className="ops-hint">Dikirim {formatDateTimeWIB(selected.payment_proof.uploaded_at)}.</p>
+              {selected.payment_proof.rejection_reason&&<p className="ops-hint">Alasan penolakan sebelumnya: {selected.payment_proof.rejection_reason}</p>}
+              {proofImageUrl?<a href={proofImageUrl} target="_blank" rel="noreferrer"><img src={proofImageUrl} alt={`Bukti pembayaran ${selected.order_number}`} style={{display:"block",width:"100%",maxHeight:420,objectFit:"contain",background:"#f5f3ee",borderRadius:8}}/></a>:proofImageError?<p className="ops-hint">{proofImageError}</p>:<div className="ops-inline-loading"><LoaderCircle className="ops-icon-spin" size={15}/> Memuat bukti pembayaran...</div>}
+              {selected.payment_proof.status==="under_review"&&selected.status==="awaiting_payment"&&<div className="stack gap-8" style={{marginTop:12}}>
+                <p className="ops-hint">Cocokkan nominal, nama merchant, dan waktu transaksi dengan riwayat pembayaran QRIS merchant sebelum menyetujui.</p>
+                <label className="field"><span className="small strong">Alasan jika ditolak</span><textarea className="textarea" maxLength={500} rows={3} value={proofRejectReason} onChange={event=>setProofRejectReason(event.target.value)} placeholder="Contoh: Nominal tidak sesuai total pesanan."/></label>
+                <div className="row gap-8">
+                  <button className="ops-btn ops-btn-primary" style={{flex:1}} disabled={busyId!==null} onClick={()=>reviewPaymentProof(selected,"approve")}>{busyId===selected.id?<LoaderCircle className="ops-icon-spin" size={15}/>:<Check size={15}/>} Terima & Tandai Lunas</button>
+                  <button className="ops-btn ops-btn-danger" style={{flex:1}} disabled={busyId!==null} onClick={()=>reviewPaymentProof(selected,"reject")}>Tolak Bukti</button>
+                </div>
+              </div>}
+            </>}
+          </section>}
           {selected.status==="on_delivery"&&<section><div className="ops-section-head"><h3>Lokasi kurir</h3><span className={`ops-gps-state ${selected.courier_location?.is_live?"live":""}`}>{selected.courier_location?.is_live?"Aktif":selected.courier_location?"Lokasi terakhir":"Menunggu GPS"}</span></div><LiveTrackingMap storeLocation={selected.store_location||null} destinationLocation={selected.lat!==null&&selected.lng!==null?{lat:selected.lat,lng:selected.lng}:null} courierLocation={selected.courier_location||null} status={selected.status} height={250}/><p className="ops-hint">{gpsMessage|| (selected.courier_location?.updated_at?`Diperbarui ${formatTimeWIB(selected.courier_location.updated_at)}`:"Buka detail ini dari HP pengantar untuk membagikan lokasi.")}</p>{gpsOrder===selected.id?<button className="ops-btn ops-btn-danger full" onClick={()=>stopGps()}><Square size={15}/> Hentikan lokasi</button>:<button className="ops-btn ops-btn-primary full" onClick={()=>startGps(selected)}><Radio size={15}/> Mulai bagikan lokasi</button>}</section>}
           {selected.events?.length>0&&<section><h3>Perjalanan pesanan</h3><div className="ops-events">{selected.events.map((e,i)=><div key={i}><span className="ops-event-dot"/><div><b>{statusNames[e.status]||e.status}</b><small>{formatDateTimeWIB(e.at)}</small></div></div>)}</div></section>}
           {selected.review&&<section><div className="ops-section-head"><h3>Ulasan</h3><span className={`ops-sentiment-tag ${selected.review.sentiment}`}>{selected.review.sentiment==="positif"?"Positif":"Negatif"}</span></div><p>“{selected.review.text}”</p></section>}

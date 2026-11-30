@@ -2,34 +2,38 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, QrCode, ShieldAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Clock3, Download, ShieldAlert, UploadCloud } from "lucide-react";
 import ShopShell from "@/components/ShopShell";
-import { api, OrderPublic, PublicConfig, rupiah, saveOrderRef } from "@/lib/api";
+import { api, formatDateTimeWIB, OrderPublic, rupiah, saveOrderRef } from "@/lib/api";
+
+function paymentStatusLabel(status: string) {
+  if (status === "under_review") return "Menunggu Verifikasi";
+  if (status === "rejected") return "Bukti Ditolak";
+  if (status === "paid") return "Lunas";
+  return "Menunggu Pembayaran";
+}
 
 export default function BayarQrisPage() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [order, setOrder] = useState<OrderPublic | null>(null);
-  const [config, setConfig] = useState<PublicConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [err, setErr] = useState("");
 
   async function loadData() {
     try {
-      const [o, cfg] = await Promise.all([
-        api<OrderPublic>(`/orders/track/${token}`),
-        api<PublicConfig>("/config").catch(() => null),
-      ]);
-      setOrder(o);
-      if (cfg) setConfig(cfg);
+      const currentOrder = await api<OrderPublic>(`/orders/track/${token}`);
+      setOrder(currentOrder);
       saveOrderRef({
         token,
-        order_number: o.order_number,
-        created_at: o.created_at || new Date().toISOString(),
+        order_number: currentOrder.order_number,
+        created_at: currentOrder.created_at || new Date().toISOString(),
       });
-      if (o.payment_status === "paid" || o.status !== "awaiting_payment") {
+      if (currentOrder.payment_status === "paid" || currentOrder.status !== "awaiting_payment") {
         router.replace(`/track/${token}`);
       }
     } catch (e: any) {
@@ -45,22 +49,41 @@ export default function BayarQrisPage() {
     return () => clearInterval(timer);
   }, [token]);
 
-  async function handleSimulatePay() {
+  async function handleSubmitProof() {
+    if (!proofFile) {
+      setErr("Pilih screenshot bukti pembayaran terlebih dahulu.");
+      return;
+    }
+    if (proofFile.size > 4 * 1024 * 1024) {
+      setErr("Ukuran bukti pembayaran maksimal 4 MB.");
+      return;
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(proofFile.type)) {
+      setErr("Pilih gambar berformat JPG, PNG, atau WebP.");
+      return;
+    }
+
     setBusy(true);
     setErr("");
     try {
-      await api(`/payments/mock/confirm/${token}`, { method: "POST" });
-      router.push(`/track/${token}`);
+      const formData = new FormData();
+      formData.append("file", proofFile);
+      await api(`/payments/qris/proof/${token}`, { method: "POST", body: formData });
+      setProofFile(null);
+      if (fileInput.current) fileInput.current.value = "";
+      await loadData();
     } catch (e: any) {
-      setErr(e.message || "Gagal mengonfirmasi pembayaran.");
+      setErr(e.message || "Bukti pembayaran gagal dikirim.");
     } finally {
       setBusy(false);
     }
   }
 
+  const canUpload = order?.payment_status === "pending" || order?.payment_status === "rejected";
+
   return (
     <ShopShell hideStickyCart>
-      <main className="container" style={{ maxWidth: 620, paddingTop: 28 }}>
+      <main className="container" style={{ maxWidth: 620, paddingTop: 28, paddingBottom: 48 }}>
         {loading ? (
           <div className="card card-pad stack gap-12">
             <div className="skeleton" style={{ height: 28, width: "60%" }} />
@@ -78,24 +101,17 @@ export default function BayarQrisPage() {
             <div className="receipt stack gap-16">
               <div className="row between wrap gap-8">
                 <div>
-                  <span className="eyebrow">Tagihan Pembayaran QRIS · DOKU</span>
+                  <span className="eyebrow">Pembayaran QRIS Mie Oke</span>
                   <h1 className="num" style={{ fontSize: 24, marginTop: 4 }}>
                     {order.order_number}
                   </h1>
                 </div>
-                <span className="badge badge-yolk badge-dot">Menunggu Pembayaran</span>
+                <span className={`badge ${order.payment_status === "rejected" ? "badge-chili" : order.payment_status === "under_review" ? "badge-sky" : "badge-yolk"} badge-dot`}>
+                  {paymentStatusLabel(order.payment_status)}
+                </span>
               </div>
 
-              <div
-                style={{
-                  background: "var(--paper)",
-                  border: "1px solid var(--line)",
-                  borderRadius: "var(--radius)",
-                  padding: "20px",
-                  textAlign: "center",
-                }}
-                className="stack gap-12"
-              >
+              <section className="card card-pad stack gap-12" style={{ background: "var(--paper)", textAlign: "center" }}>
                 <div className="small muted">Total yang harus dibayar</div>
                 <div
                   className="num"
@@ -109,70 +125,101 @@ export default function BayarQrisPage() {
                   {rupiah(order.total)}
                 </div>
 
-                {/* Kotak Visual QRIS */}
-                <div
+                <img
+                  src="/qris-mie-oke.jpeg"
+                  alt="QRIS resmi MIE OKE RAJAWALI"
                   style={{
-                    width: 210,
-                    height: 210,
+                    display: "block",
+                    width: "min(100%, 340px)",
+                    height: "auto",
                     margin: "4px auto",
-                    background: "#fff",
-                    border: "2px solid var(--ink)",
+                    border: "1px solid var(--line)",
                     borderRadius: 12,
-                    display: "grid",
-                    placeItems: "center",
-                    padding: 16,
                   }}
-                >
-                  <div className="stack gap-4" style={{ alignItems: "center" }}>
-                    <QrCode size={124} strokeWidth={1.5} />
-                    <span className="tiny strong">QRIS DINAMIS · MIE OKE</span>
-                  </div>
-                </div>
-
+                />
+                <a href="/qris-mie-oke.jpeg" download="QRIS-Mie-Oke.jpeg" className="btn btn-outline" style={{ width: "fit-content", margin: "0 auto" }}>
+                  <Download size={16} />
+                  <span>Unduh QRIS</span>
+                </a>
                 <p className="small muted" style={{ maxWidth: "42ch", margin: "0 auto" }}>
-                  Buka aplikasi m-banking atau e-wallet (GoPay, OVO, DANA, ShopeePay, BCA, Mandiri, BRI), pilih{" "}
-                  <strong>Bayar / Scan QRIS</strong>, lalu selesaikan pembayaran sesuai nominal di atas.
+                  Pastikan nama merchant <strong>MIE OKE RAJAWALI</strong>, lalu masukkan nominal persis seperti total pesanan.
                 </p>
-              </div>
+              </section>
 
-              <div className="dashed" style={{ paddingTop: 12 }}>
-                <div className="small strong" style={{ marginBottom: 6 }}>
-                  Rincian Pesanan ({order.customer_first_name})
-                </div>
-                {order.items.map((item, idx) => (
-                  <div key={idx} className="receipt-row num small muted">
-                    <span>
-                      {item.quantity}× {item.name}
-                      {item.variant ? ` (${item.variant})` : ""}
-                    </span>
-                    <span>{rupiah(item.line_total)}</span>
-                  </div>
-                ))}
-              </div>
+              <section className="stack gap-8">
+                <h2 style={{ fontSize: 18 }}>Petunjuk Pembayaran</h2>
+                <ol className="small muted" style={{ paddingLeft: 22, lineHeight: 1.8, margin: 0 }}>
+                  <li>Buka aplikasi mobile banking atau e-wallet dan pilih menu Scan QRIS.</li>
+                  <li>Pindai QRIS Mie Oke. Jika memakai HP yang sama, unduh QRIS dan gunakan fitur scan dari galeri atau perangkat lain.</li>
+                  <li>Pastikan nama merchant adalah <strong>MIE OKE RAJAWALI</strong> dan nominal sesuai total pesanan.</li>
+                  <li>Selesaikan transaksi, lalu simpan screenshot bukti pembayaran yang berhasil.</li>
+                </ol>
+              </section>
             </div>
 
-            {(!config || config.payment_mode === "mock") && (
+            {order.payment_status === "under_review" && (
               <section className="card card-pad stack gap-12">
                 <div className="alert alert-info">
-                  <ShieldAlert size={18} style={{ flex: "none", marginTop: 2 }} />
+                  <Clock3 size={18} style={{ flex: "none", marginTop: 2 }} />
                   <div className="small">
-                    <strong>Mode Pengembangan Lokal (Simulasi QRIS DOKU):</strong> Saat ini <code>PAYMENT_MODE=mock</code>.
-                    Klik tombol di bawah untuk mensimulasikan callback pembayaran berhasil dari DOKU sehingga pesanan
-                    masuk ke antrean <strong>Menunggu Konfirmasi Admin</strong>.
+                    Bukti pembayaran sudah diterima dan sedang diperiksa admin. Pesanan belum diproses sampai pembayaran terverifikasi.
+                    {order.payment_proof?.uploaded_at && (
+                      <span className="block" style={{ marginTop: 5 }}>
+                        Dikirim {formatDateTimeWIB(order.payment_proof.uploaded_at)}
+                      </span>
+                    )}
                   </div>
                 </div>
+              </section>
+            )}
 
-                {err && <div className="alert alert-error">{err}</div>}
+            {order.payment_status === "rejected" && (
+              <div className="alert alert-error">
+                <ShieldAlert size={18} style={{ flex: "none", marginTop: 2 }} />
+                <div className="small">
+                  <strong>Bukti pembayaran perlu diperbaiki.</strong>{" "}
+                  {order.payment_proof?.rejection_reason || "Hubungi admin untuk mengetahui alasannya."} Silakan unggah bukti yang benar.
+                </div>
+              </div>
+            )}
 
+            {err && <div className="alert alert-error">{err}</div>}
+
+            {canUpload && (
+              <section className="card card-pad stack gap-12">
+                <div>
+                  <h2 style={{ fontSize: 18 }}>Upload Bukti Pembayaran</h2>
+                  <p className="small muted" style={{ marginTop: 5 }}>
+                    Pastikan screenshot menampilkan nominal, nama merchant, dan transaksi berhasil. Bukti akan diperiksa admin secara manual.
+                  </p>
+                </div>
+                <label className="field">
+                  <span className="small strong">Pilih gambar bukti pembayaran</span>
+                  <input
+                    ref={fileInput}
+                    className="input"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(event) => {
+                      setProofFile(event.target.files?.[0] || null);
+                      setErr("");
+                    }}
+                  />
+                  <span className="hint">JPG, PNG, atau WebP. Maksimal 4 MB.</span>
+                </label>
+                {proofFile && <div className="small muted">{proofFile.name}</div>}
                 <button
                   type="button"
                   className="btn btn-primary btn-lg btn-block"
-                  onClick={handleSimulatePay}
-                  disabled={busy}
+                  onClick={handleSubmitProof}
+                  disabled={busy || !proofFile}
                 >
-                  <CheckCircle2 size={18} />
-                  <span>{busy ? "Memverifikasi pembayaran..." : "Simulasikan Pembayaran QRIS Berhasil"}</span>
+                  {busy ? <Clock3 size={18} /> : <UploadCloud size={18} />}
+                  <span>{busy ? "Mengirim bukti..." : "Kirim Bukti Pembayaran"}</span>
                 </button>
+                <p className="tiny muted" style={{ margin: 0 }}>
+                  Screenshot bukan bukti final bahwa dana sudah diterima. Admin akan mencocokkan pembayaran dengan riwayat transaksi merchant.
+                </p>
               </section>
             )}
 

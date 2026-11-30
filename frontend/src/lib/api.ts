@@ -49,6 +49,12 @@ export interface OrderPublic {
   status: string;
   payment_method: "qris" | "cod" | string;
   payment_status: "pending" | "paid" | "cod_due" | string;
+  payment_proof: {
+    status: "under_review" | "rejected" | "approved" | string;
+    rejection_reason: string;
+    uploaded_at: string | null;
+    id?: number;
+  } | null;
   subtotal: number;
   total: number;
   created_at: string | null;
@@ -144,6 +150,18 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
     throw new Error(msg);
   }
   return d as T;
+}
+
+export async function apiBlob(path: string): Promise<Blob> {
+  const headers = new Headers();
+  const t = token();
+  if (t) headers.set("Authorization", `Bearer ${t}`);
+  const response = await fetch(BASE + path, { headers, cache: "no-store" });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(typeof data?.detail === "string" ? data.detail : "Bukti pembayaran gagal dimuat.");
+  }
+  return response.blob();
 }
 
 export const rupiah = (n: number) =>
@@ -282,8 +300,8 @@ export const STATUS_META: Record<
   awaiting_payment: {
     label: "Menunggu Pembayaran QRIS",
     shortLabel: "Belum Bayar",
-    customerTitle: "Selesaikan pembayaran QRIS terlebih dahulu",
-    customerDesc: "Pesananmu sudah tercatat dan akan langsung diteruskan ke admin begitu pembayaran QRIS dikonfirmasi.",
+    customerTitle: "Selesaikan dan kirim bukti pembayaran QRIS",
+    customerDesc: "Pesanan akan diteruskan ke admin setelah pembayaran QRIS diverifikasi.",
     badgeClass: "badge-yolk",
   },
   waiting_confirmation: {
@@ -337,7 +355,9 @@ export const STATUS_META: Record<
 export function paymentLabel(method: string, status: string): string {
   if (method === "cod") return status === "paid" ? "COD · Lunas" : "COD · Bayar di Tempat";
   if (status === "paid") return "QRIS · Lunas";
-  return "QRIS · Menunggu Bayar";
+  if (status === "under_review") return "QRIS · Menunggu Verifikasi";
+  if (status === "rejected") return "QRIS · Bukti Ditolak";
+  return "QRIS · Menunggu Bukti";
 }
 
 export function waDeliveryTemplate(o: OrderAdmin): string {

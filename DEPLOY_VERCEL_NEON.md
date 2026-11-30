@@ -88,7 +88,6 @@ Frontend Next.js (Vercel)  ──fetch──►  Backend FastAPI (Vercel Python)
    | `GROQ_MODEL` | `openai/gpt-oss-120b` |
    | `GROQ_TEMPERATURE` | `0.3` |
    | `GROQ_MAX_TOKENS` | `700` |
-   | `PAYMENT_MODE` | `mock` *(ganti `doku` setelah integrasi DOKU siap)* |
    | `MODEL_PATH` | `models/model_sentimen_mie_oke.joblib` |
    | `PREPROCESS_CONFIG_PATH` | `models/konfigurasi_preprocessing_mie_oke.json` |
 
@@ -140,7 +139,6 @@ Tanpa langkah ini browser akan memblokir request (error **CORS**) dan link track
    |---|---|
    | `CORS_ORIGINS` | `https://mieoke.vercel.app,http://localhost:3000` |
    | `PUBLIC_BASE_URL` | `https://mieoke.vercel.app` |
-   | `DOKU_RETURN_URL` *(opsional)* | `https://mieoke.vercel.app/payment/result` |
 
    > Beberapa origin dipisah koma, **tanpa spasi** dan **tanpa `/` di akhir**.
 3. Buka tab **Deployments** → titik tiga pada deployment teratas → **Redeploy**.
@@ -215,4 +213,4 @@ Log error backend dapat dilihat di: Vercel → project `mieoke-api` → **Logs**
 - Gunakan `JWT_SECRET_KEY` dan `ADMIN_PASSWORD` yang **berbeda** dari lokal.
 - API key Groq yang pernah dibagikan di chat/dokumen sebaiknya **di-rotate** (buat key baru di https://console.groq.com/keys, hapus yang lama).
 - Jangan pernah commit `backend/.env` atau `frontend/.env.local`; semua secret hanya diisi di dashboard Vercel.
-- Callback DOKU wajib memverifikasi signature server-to-server sebelum `PAYMENT_MODE=doku` diaktifkan.
+- Pembayaran QRIS memakai bukti unggahan yang ditinjau admin secara manual. Tabel bukti dibuat otomatis oleh backend pada request database pertama; file QR resmi ada di `frontend/public/qris-mie-oke.jpeg`.

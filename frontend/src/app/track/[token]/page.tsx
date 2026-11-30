@@ -209,8 +209,18 @@ export default function TrackOrderPage() {
                 <div style={{ marginTop: 16 }}>
                   <Link href={`/bayar/${token}`} className="btn btn-primary">
                     <CreditCard size={16} />
-                    <span>Buka Instruksi & Selesaikan Pembayaran QRIS</span>
+                    <span>{order.payment_status === "rejected" ? "Perbaiki Bukti Pembayaran QRIS" : "Buka Instruksi & Pembayaran QRIS"}</span>
                   </Link>
+                  {order.payment_status === "rejected" && order.payment_proof?.rejection_reason && (
+                    <p className="small" style={{ color: "#ffd6cd", marginTop: 10 }}>
+                      Bukti sebelumnya ditolak: {order.payment_proof.rejection_reason}
+                    </p>
+                  )}
+                  {order.payment_status === "under_review" && (
+                    <p className="small" style={{ color: "#fff", marginTop: 10 }}>
+                      Bukti pembayaran sedang diperiksa admin.
+                    </p>
+                  )}
                 </div>
               )}
             </section>
